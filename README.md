@@ -56,7 +56,8 @@ Everything else (settings, backups, logs) stays on your computer.
 
 ## Campaigns
 
-1. Close DCS. Pick the mission and its version (`_mp`: several players, `_sp`: one player on a local server). They are found in `Saved Games\DCS\Missions` and its subfolders.
+1. Close DCS. Pick the mission and its version (`_mp`: several players, `_sp`: one player on a local server). They are found in `Saved Games\DCS\Missions` and its subfolders, and in the mission list of a server.
+   If the tab is missing, `update.log` next to the program names the DCS folder it looked in.
 2. Pick a preset under **START**, or change it on the map: choose a side above the map, then click the places it gets.
    **Clear** makes everything neutral except the home bases, **Undo** takes back one step.
 3. **Start campaign**. A running campaign of this version is backed up first (tab Savegames) and needs a second click.
@@ -173,7 +174,8 @@ Nothing is moved while DCS is running. Without moving, the new blocks still read
 - `settings.ini` (next to the exe), all keys optional:
   - `MissionScriptingPath=...` path to MissionScripting.lua (empty = detect automatically; also set by **Browse...**)
   - `CheckForUpdates=true|false` the switch in the title bar
-  - `SavedGamesPath=...` folder DCS writes to, if it is not `Saved Games\DCS` (for example a dedicated server; `dcs_variant.txt` is respected)
+  - `SavedGamesPath=...` folder DCS writes to, if the detected one is wrong. Detected are `DCS`, the name in `dcs_variant.txt`, and for the
+    standalone dedicated server the `DCS.<name>` with the newest log (`DCS.server`, `DCS.release_server`, ...). Needed for several servers on one computer
   - `MissionsPath=...` folder with the missions, if it is not `Missions` in that folder
   - `UpdateManifestUrl=...`, `BlocksApiUrl=...` other update sources (for testing or a fork)
 - `presets\<mission>\*.txt`: your own campaign presets.

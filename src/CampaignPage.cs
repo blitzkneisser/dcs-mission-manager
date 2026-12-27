@@ -65,7 +65,7 @@ namespace MissionManager
         // Looks for missions and savegames again; keeps the choice and the map. Returns false when there is nothing to show.
         public bool Reload()
         {
-            List<string> missions = Campaign.MissionFiles(app.MissionsDir); string file = campaign != null ? campaign.File : "", key = version != null ? version.Key : "";
+            List<string> missions = app.Missions(); string file = campaign != null ? campaign.File : "", key = version != null ? version.Key : "";
             campaigns = new List<Campaign>(); versions.Clear();
             foreach (Campaign c in Campaign.All()) { List<CampaignVersion> v = c.Installed(app.SavedDir, missions); if (v.Count > 0) { campaigns.Add(c); versions[c.File] = v; } }
             if (campaigns.Count == 0) { campaign = null; return false; }

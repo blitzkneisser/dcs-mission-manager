@@ -153,8 +153,46 @@ namespace MissionManager
         [DllImport("shell32.dll")]
         static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
 
-        // The folder DCS writes to: Saved Games\DCS, or Saved Games\DCS.<name> when <DCS>\dcs_variant.txt gives a name.
-        public static string Locate(string missionScripting)
+        // The folder DCS writes to, below the Saved Games folder of this Windows user.
+        public static string Locate(string missionScripting) { return Locate(SavedGames(), missionScripting); }
+
+        // A game: DCS, or DCS.<name> when <DCS>\dcs_variant.txt gives a name. The standalone dedicated server has names of its own (DCS.server,
+        // DCS.release_server, DCS.dcs_serverrelease, or any DCS.<name> with -w <name>), and an installation may leave more than one of them.
+        // For a server, or when the folder of the game does not exist: the DCS.<name> with the newest log, that is the one really in use.
+        public static string Locate(string games, string missionScripting)
+        {
+            string normal = Path.Combine(games, "DCS" + Variant(missionScripting)), best = null; DateTime newest = DateTime.MinValue;
+            if (!IsServer(missionScripting) && Directory.Exists(normal)) return normal;
+            try
+            {
+                foreach (string d in Directory.GetDirectories(games, "DCS.*"))
+                {
+                    string name = Path.GetFileName(d), log = Path.Combine(d, "Logs", "dcs.log");
+                    if (!name.StartsWith("DCS.", StringComparison.OrdinalIgnoreCase) || (name.Equals("DCS.openbeta", StringComparison.OrdinalIgnoreCase) && d != normal)) continue;
+                    if (File.Exists(log) && File.GetLastWriteTimeUtc(log) > newest) { newest = File.GetLastWriteTimeUtc(log); best = d; }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (best != null) return best;
+            foreach (string n in new string[] { "DCS" + Variant(missionScripting), "DCS.server", "DCS.release_server", "DCS.dcs_serverrelease" })      // never started yet
+                if (n != "DCS" && Directory.Exists(Path.Combine(games, n))) return Path.Combine(games, n);
+            return normal;
+        }
+
+        // The standalone server has bin\DCS_server.exe but no DCS.exe.
+        public static bool IsServer(string missionScripting)
+        {
+            try
+            {
+                string dcs = Path.GetDirectoryName(Path.GetDirectoryName(missionScripting)), bin = Path.Combine(dcs, "bin");
+                return !File.Exists(Path.Combine(bin, "DCS.exe")) && (File.Exists(Path.Combine(bin, "DCS_server.exe")) ||
+                    (Path.GetFileName(dcs) + Variant(missionScripting)).IndexOf("server", StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+            catch { return false; }
+        }
+
+        static string SavedGames()
         {
             string games = null; IntPtr s = IntPtr.Zero;
             try
@@ -164,7 +202,7 @@ namespace MissionManager
             }
             catch { }
             if (string.IsNullOrEmpty(games)) games = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
-            return Path.Combine(games, "DCS" + Variant(missionScripting));
+            return games;
         }
 
         public static string Variant(string missionScripting)

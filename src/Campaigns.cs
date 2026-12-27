@@ -423,6 +423,28 @@ namespace MissionManager
             }
         }
 
+        // The 4S missions in the folder Missions, and those a server has in its mission list: they may be anywhere on the computer.
+        public static List<string> MissionFiles(string folder, string saved)
+        {
+            List<string> l = MissionFiles(folder);
+            try
+            {
+                string f = Path.Combine(saved, "Config", "serverSettings.lua"); if (!System.IO.File.Exists(f)) return l;
+                foreach (Match m in Regex.Matches(System.IO.File.ReadAllText(f, Encoding.UTF8), @"""((?:[^""\\\r\n]|\\.)+\.miz)""", RegexOptions.IgnoreCase))
+                    try
+                    {
+                        string p = Path.GetFullPath(Regex.Replace(m.Groups[1].Value, @"\\(.)", "$1"));
+                        if (Path.GetFileName(p).StartsWith("4S_", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(p) &&
+                            !l.Exists(delegate(string o) { return string.Equals(Path.GetFullPath(o), p, StringComparison.OrdinalIgnoreCase); })) l.Add(p);
+                    }
+                    catch (ArgumentException) { }
+                    catch (NotSupportedException) { }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return l;
+        }
+
         public static List<string> MissionFiles(string folder)
         {
             List<string> l = new List<string>(); Queue<string> q = new Queue<string>(); q.Enqueue(folder);

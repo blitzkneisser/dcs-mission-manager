@@ -13,7 +13,7 @@ namespace MissionManager
 {
     public static class AppInfo
     {
-        public const string Version = "2.2.0";
+        public const string Version = "2.2.1";
         public const string Repo = "blitzkneisser/dcs-mission-manager";
         public const string ManifestUrl = "https://github.com/" + Repo + "/releases/latest/download/manifest.json";
         public const string BlocksApiUrl = "https://api.github.com/repos/" + Repo + "/contents/blocks?ref=main";

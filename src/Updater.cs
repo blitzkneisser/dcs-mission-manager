@@ -88,8 +88,9 @@ namespace MissionManager
             {
                 try { if (d.DriveType != DriveType.Fixed || !d.IsReady) continue; } catch { continue; }
                 string r = d.RootDirectory.FullName;
-                foreach (string sub in new string[] { @"Program Files\Eagle Dynamics\DCS World", @"Program Files\Eagle Dynamics\DCS World OpenBeta",
-                                                      @"DCS World", @"DCS World OpenBeta", @"Games\DCS World", @"Spiele\DCS World", @"Eagle Dynamics\DCS World" })
+                foreach (string sub in new string[] { @"Program Files\Eagle Dynamics\DCS World", @"Program Files\Eagle Dynamics\DCS World OpenBeta", @"Program Files\Eagle Dynamics\DCS World Server",
+                                                      @"DCS World", @"DCS World OpenBeta", @"Games\DCS World", @"Spiele\DCS World", @"Eagle Dynamics\DCS World",
+                                                      @"DCS World Server", @"Games\DCS World Server", @"Spiele\DCS World Server", @"Eagle Dynamics\DCS World Server" })
                     c.Add(Path.Combine(r, sub));
             }
             return c;

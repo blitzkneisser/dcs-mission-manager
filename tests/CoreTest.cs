@@ -142,6 +142,34 @@ static class CoreTest
         string dcs = Path.Combine(dir, "game"), ms = Path.Combine(dcs, "Scripts", "MissionScripting.lua"); Directory.CreateDirectory(dcs);
         bool none = Savegames.Variant(ms) == ""; File.WriteAllText(Path.Combine(dcs, "dcs_variant.txt"), "openbeta\r\n");
         Check("savegames: folder name from dcs_variant.txt", none && Savegames.Variant(ms) == ".openbeta" && Savegames.Locate(ms).EndsWith("DCS.openbeta"));
+        ServerTests(Path.Combine(dir, "server"));
+    }
+
+    // standalone dedicated server: other folder names in Saved Games, missions anywhere
+    static void ServerTests(string dir)
+    {
+        string games = Path.Combine(dir, "Saved Games"), dcs = Path.Combine(dir, "Any Name"), ms = Path.Combine(dcs, "Scripts", "MissionScripting.lua"), bin = Path.Combine(dcs, "bin");
+        Directory.CreateDirectory(games); Directory.CreateDirectory(bin);
+        Func<string> at = () => Path.GetFileName(Savegames.Locate(games, ms));
+        Action<string, int> log = (n, day) => { string l = Path.Combine(games, n, "Logs", "dcs.log"); Directory.CreateDirectory(Path.GetDirectoryName(l)); File.WriteAllText(l, "x"); File.SetLastWriteTimeUtc(l, new DateTime(2026, 1, day)); };
+        File.WriteAllText(Path.Combine(bin, "DCS.exe"), ""); Check("server: a game is no server, nothing there = DCS", !Savegames.IsServer(ms) && at() == "DCS");
+        log("DCS", 20); log("DCS.server", 25); Check("server: a game keeps DCS, also with a newer server folder", at() == "DCS");
+        File.Delete(Path.Combine(bin, "DCS.exe")); File.WriteAllText(Path.Combine(bin, "DCS_server.exe"), "");
+        Check("server: recognised, DCS.server", Savegames.IsServer(ms) && at() == "DCS.server");
+        log("DCS.release_server", 26); log("DCS.openbeta", 28); Check("server: several folders = the one with the newest log", at() == "DCS.release_server");
+        log("DCS.my_instance", 27); Check("server: own name (-w)", at() == "DCS.my_instance");
+        File.WriteAllText(Path.Combine(dcs, "dcs_variant.txt"), "dcs_serverrelease"); Check("server: the log decides, not the name in dcs_variant.txt", at() == "DCS.my_instance");
+        Directory.Delete(games, true); Directory.CreateDirectory(Path.Combine(games, "DCS.server")); Check("server: never started = known name", at() == "DCS.server");
+        Directory.CreateDirectory(Path.Combine(games, "DCS.dcs_serverrelease")); Check("server: never started, dcs_variant.txt first", at() == "DCS.dcs_serverrelease");
+        Check("server: MissionScripting.lua not found, no folder DCS", Path.GetFileName(Savegames.Locate(games, "")) == "DCS.server");
+
+        string saved = Path.Combine(games, "DCS.server"), own = Path.Combine(saved, "Missions"), far = Path.Combine(dir, "My Missions"); Directory.CreateDirectory(own); Directory.CreateDirectory(far); Directory.CreateDirectory(Path.Combine(saved, "Config"));
+        string a = Path.GetFullPath(Path.Combine(own, "4S_Black_Sea_Shanty_mp.miz")), b = Path.GetFullPath(Path.Combine(far, "4S_Mind_the_Gap_mp.miz")); foreach (string p in new[] { a, b, Path.Combine(far, "Other.miz") }) File.WriteAllText(p, "m");
+        Check("server: no serverSettings.lua", Campaign.MissionFiles(own, saved).Count == 1);
+        Func<string, string> lua = p => p.Replace("\\", "\\\\");
+        File.WriteAllText(Path.Combine(saved, "Config", "serverSettings.lua"), "cfg = {\r\n[\"missionList\"] = {\r\n[1] = \"" + lua(b) + "\",\r\n[2] = \"" + lua(a) + "\",\r\n[3] = \"" + b.Replace("\\", "/") + "\",\r\n[4] = \"" + lua(Path.Combine(far, "Other.miz")) + "\",\r\n[5] = \"" + lua(Path.Combine(far, "4S_gone.miz")) + "\",\r\n[6] = \"4S_<bad|name>.miz\",\r\n},\r\n[\"name\"] = \"x\",\r\n}\r\n");
+        List<string> l2 = Campaign.MissionFiles(own, saved); Check("server: missions of the mission list, each once", l2.Count == 2 && l2.Contains(b));
+        Check("server: both campaigns found", Campaign.All().Count(c => c.Installed(saved, l2).Count > 0) == 2);
     }
 
     static string Diff(Campaign c, Situation a, Situation b)

@@ -56,7 +56,11 @@ namespace MissionManager
         internal bool DcsRunning { get; private set; }
         internal IList<Block> Blocks { get { return blocks; } }
         internal string PresetsDir { get { return Path.Combine(baseDir, "presets"); } }
-        internal string MissionsDir { get { string p = settings.Get("MissionsPath", ""); return p.Length > 0 ? p : Path.Combine(SavedDir, "Missions"); } }
+        internal List<string> Missions()
+        {
+            string p = settings.Get("MissionsPath", ""), saved = SavedDir;
+            return p.Length > 0 ? Campaign.MissionFiles(p) : Campaign.MissionFiles(Path.Combine(saved, "Missions"), saved);
+        }
 
         internal static Label MakeLabel(string t, Color c, bool bold)
         {
@@ -194,12 +198,14 @@ namespace MissionManager
 
         // ---- tabs
 
+        string looked;
         // Looks for missions and savegames again. The tab Campaigns comes and goes with them.
         void ReloadPages()
         {
             bool campaigns = false;
             try { campaigns = campaignPage.Reload(); savegamePage.Reload(); } catch (Exception e) { Log.Write("tabs: " + e.Message); }
-            string now = tabs.Picked;
+            string now = tabs.Picked, look = "DCS folder: " + SavedDir + ", tab Campaigns: " + (campaigns ? "yes" : "no 4S mission or savegame found");
+            if (look != looked) { looked = look; Log.Write(look); }      // for questions like "where is the tab?"
             if (campaigns) tabs.Set("Campaigns", "Savegames", "Persistence"); else tabs.Set("Savegames", "Persistence");
             if (tabs.Picked != now) ShowPage();
         }
@@ -638,7 +644,7 @@ namespace MissionManager
         // oldPlace: also savegames that have yet to move
         List<Campaign> FindRenames(bool oldPlace)
         {
-            try { List<string> missions = Campaign.MissionFiles(MissionsDir); return Campaign.All().FindAll(delegate(Campaign c) { return c.ToRename(SavedDir, missions, oldPlace) != null; }); }
+            try { List<string> missions = Missions(); return Campaign.All().FindAll(delegate(Campaign c) { return c.ToRename(SavedDir, missions, oldPlace) != null; }); }
             catch (Exception e) { Log.Write("savegames: " + e.Message); return new List<Campaign>(); }
         }
 
@@ -663,7 +669,7 @@ namespace MissionManager
                     Log.Write(n + " savegames moved to " + Path.Combine(saved, "persistence"));
                     done = n + (n == 1 ? " savegame was" : " savegames were") + " moved. ";
                 }
-                List<string> missions = Campaign.MissionFiles(MissionsDir); names = FindRenames(false);
+                List<string> missions = Missions(); names = FindRenames(false);
                 foreach (Campaign c in names) Log.Write(c.File + ": " + c.Rename(saved, c.ToRename(saved, missions, false)) + " savegames and backups renamed");
                 if (names.Count > 0) done += "The savegames of " + Names(names) + " are now called _sp. ";
                 notice = done + "Copies are in the backups folders.";

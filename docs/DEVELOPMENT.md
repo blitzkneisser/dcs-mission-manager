@@ -66,6 +66,9 @@ SHA here always means the git blob SHA (`Hash.GitBlob`), which is what the GitHu
   nothing is deleted. If another block file has the same markers, `MissionScripting.lua` is left alone.
 - **Savegames** (`Savegames.Find`, `MoveSaves`): only for blocks that are in `MissionScripting.lua` and whose file has a `-- saves:` line.
   `Savegames.Move` updates an older block first, because that one only knows the old place, then copies to `backups\` and moves.
+- **Folder of DCS** (`Savegames.Locate`): a game uses `DCS` or the name in `dcs_variant.txt`. The standalone server (`IsServer`: no `bin\DCS.exe`)
+  has other names and may leave several folders, so the newest `Logs\dcs.log` decides. `MainForm.Missions` also reads the mission list in
+  `Config\serverSettings.lua`. The folder and the result are written to `update.log`.
 - **Campaigns** (`CampaignPage.Reload` > `Campaign.Installed`): the tab exists only when a mission file or a savegame is found. A click on the
   map goes through `Campaign.Give`, which returns the new situation or the reason why not; `Settle` then makes cut off places neutral and
   gives holes behind a front to the side around them. `Campaign.Start` backs up through `SaveSlot.Store` and writes the save.
