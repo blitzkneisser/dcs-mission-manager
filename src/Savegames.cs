@@ -123,6 +123,33 @@ namespace MissionManager
             if (!Same(from, to)) throw new IOException("The copy differs from the original: " + to);
         }
 
+        // ---- delete = to the Recycle Bin
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct FileOp      // layout of 64-bit Windows; the program is a 64-bit process there, like DCS
+        {
+            public IntPtr Window; public uint Func; public string From, To; public ushort Flags;
+            [MarshalAs(UnmanagedType.Bool)] public bool Aborted; public IntPtr Names; public string Title;
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SHFileOperation(ref FileOp op);
+
+        // Replaced in the tests, so that they do not fill the Recycle Bin.
+        public static Action<string> Trash = Recycle;
+
+        public static void Recycle(string file)
+        {
+            file = Path.GetFullPath(file);
+            if (Path.DirectorySeparatorChar == '/') File.Delete(file);      // only for tests outside Windows
+            else
+            {
+                if (IntPtr.Size != 8) throw new ApplyException("Deleting needs 64-bit Windows.");
+                FileOp op = new FileOp(); op.Func = 3; op.From = file + "\0"; op.Flags = 0x40 | 0x10 | 0x4 | 0x400;      // delete; allow undo, no questions, no windows
+                int r = SHFileOperation(ref op); if (r != 0 || op.Aborted) throw new IOException("Windows did not delete the file (code " + r + "): " + file);
+            }
+            if (File.Exists(file)) throw new IOException("The file is still there: " + file);
+        }
+
         [DllImport("shell32.dll")]
         static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
 

@@ -293,6 +293,10 @@ static class CoreTest
         File.WriteAllText(slot.File, "later"); Backup kept = slot.Restore(a);
         Check("backups: restored, the state before is a backup", File.ReadAllText(slot.File) == "fow" && File.ReadAllText(kept.File) == "later" && kept.Comment.Contains("(first)") && slot.Backups().Count == 3);
         File.Delete(slot.File); Check("backups: restored without a running campaign", slot.Restore(a) == null && File.ReadAllText(slot.File) == "fow");
+        List<string> bin = new List<string>(); Savegames.Trash = p => { bin.Add(p); File.Delete(p); };
+        slot.Delete(a); l = slot.Backups(); Check("delete: one backup and its comment, others stay", bin.Count == 1 && bin[0] == a.File && l.Count == 2 && l.Any(q => q.Comment == "second") && !File.ReadAllText(Path.Combine(home, "backups", "comments.txt")).Contains("=first"));
+        slot.DeleteSave(); Check("delete: savegame gone, backups stay", !slot.Exists && slot.Backups().Count == 2 && slots[0].Exists && Throws(() => slot.DeleteSave())); File.WriteAllText(slot.File, "fow");
+        Savegames.Trash = Savegames.Recycle; string trash = Path.Combine(home, "MissionManager_test_\u00e4.txt"); File.WriteAllText(trash, "x"); Savegames.Recycle(trash); Check("delete: Recycle Bin of Windows", !File.Exists(trash)); Savegames.Trash = File.Delete;
         File.Delete(b.File); Check("backups: file gone = nothing changed", Throws(() => slot.Restore(b)) && File.ReadAllText(slot.File) == "fow");
     }
 

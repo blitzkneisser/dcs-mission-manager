@@ -88,6 +88,22 @@ namespace MissionManager
             return kept;
         }
 
+        // ---- delete (to the Recycle Bin)
+
+        // The campaign itself; its backups stay.
+        public void DeleteSave()
+        {
+            if (Core.DcsRunning()) throw new ApplyException("DCS is running. Please close it first: a running mission would write its savegame again.");
+            if (!Exists) throw new ApplyException("The savegame is no longer there:\n" + File);
+            Savegames.Trash(File);
+        }
+
+        public void Delete(Backup b)
+        {
+            if (System.IO.File.Exists(b.File)) Savegames.Trash(b.File);
+            Forget(b);
+        }
+
         // ---- comments
 
         string NoteFile { get { return Path.Combine(BackupDir, "comments.txt"); } }

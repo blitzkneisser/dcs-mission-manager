@@ -149,6 +149,13 @@ static class UiTest
         InputDialog.Ask = delegate { return null; }; Do(saves, "StoreSlot"); Check("savegames: cancel = no backup", ((List<Backup>)Of(saves, "backups")).Count == 2);
         saves.GetType().GetField("backup", Hidden).SetValue(saves, l.Find(b => b.Comment.Contains("NATO advantage"))); answer = No; Do(saves, "RestoreBackup"); Check("savegames: No = not restored", File.ReadAllText(save).Contains("start=NATO advantage"));
         answer = Yes; Do(saves, "RestoreBackup"); Check("savegames: Yes = restored, the state before is kept", File.ReadAllText(save).Contains("start=My start") && ((List<Backup>)Of(saves, "backups")).Count == 3); Shot("backups.png");
+        List<string> bin = new List<string>(); Savegames.Trash = p => { bin.Add(p); File.Delete(p); }; Action<int> choose = i => { saves.GetType().GetField("backup", Hidden).SetValue(saves, ((List<Backup>)Of(saves, "backups"))[i]); Do(saves, "ShowState"); };
+        choose(0); answer = No; Do(saves, "DeleteBackup"); bool stays = bin.Count == 0 && Enabled(saves, "dropBtn"); answer = Yes; Do(saves, "DeleteBackup");
+        Check("delete: backup only after Yes", stays && Asked("Delete this backup of Black Sea Shanty") && bin.Count == 1 && ((List<Backup>)Of(saves, "backups")).Count == 2 && !Enabled(saves, "dropBtn"));
+        string text = File.ReadAllText(save); answer = No; Do(saves, "DeleteSlot"); stays = File.Exists(save); answer = Yes; Do(saves, "DeleteSlot");
+        Check("delete: savegame only after Yes, backups stay", stays && Asked("The 2 backups stay") && !File.Exists(save) && ((List<Backup>)Of(saves, "backups")).Count == 2 && Says(saves).Contains("deleted"));
+        Check("delete: without a savegame the button is for the backups", ((Control)Of(saves, "dropSaveBtn")).Text == "Delete all backups..." && !Enabled(saves, "storeBtn")); Shot("deleted.png");
+        Do(saves, "DeleteSlot"); Check("delete: all backups, entry gone", bin.Count == 4 && ((List<SaveSlot>)Of(saves, "slots")).Count == 1); File.WriteAllText(save, text); Do(saves, "Reload");
         Size full = form.Size; form.Size = form.MinimumSize; Pump(200); Shot("backups_small.png"); Call("ShowTab", "Campaigns"); Pump(200); Shot("campaigns_small.png");
         Check("small window: no horizontal scroll bar", !((ScrollableControl)Of(page, "list")).HorizontalScroll.Visible); Renamed(page, home, missions); Pump(200); Shot("fog_small.png"); form.Size = full; Pump(200); Shot("fog.png"); Call("ShowTab", "Persistence"); Pump(200);
     }

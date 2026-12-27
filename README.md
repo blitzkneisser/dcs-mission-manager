@@ -89,7 +89,10 @@ The left list shows the campaigns of all missions whose block names a savegame f
 - **Back up...** copies the campaign, with a comment if you like. This also works while DCS is running.
 - **Restore...** puts a backup in place of the running campaign, after a question. The present state is backed up first. DCS must be closed.
 - **Change comment...** and **Open folder** do what they say. The backups are plain copies in `Saved Games\DCS\persistence\<mission>\backups`,
-  the comments are in `comments.txt` there. The program never deletes a backup.
+  the comments are in `comments.txt` there.
+- **Delete savegame...** ends the running campaign: its savegame goes to the Recycle Bin, the backups stay, and the mission begins a new campaign.
+  DCS must be closed. For an entry that only has backups the button deletes all of them.
+- **Delete...** under the right list deletes the chosen backup. Both ask first, and deleted files go to the Recycle Bin. Nothing is ever deleted on its own.
 
 ## Persistence
 

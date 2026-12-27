@@ -101,7 +101,7 @@ The status line shows one message at a time; the order of the `if` chain in `Upd
 - User files are never deleted without a question, and deleted ones stay in `backup\`.
 - No personal paths or real DCS files in this public repository (`tests\fixtures` is ignored by git).
 
-- A 4S savegame, backup or preset is only written by `Campaigns.cs` and `Backups.cs`. The running campaign is always backed up before it is replaced.
+- A 4S savegame, backup or preset is only written by `Campaigns.cs` and `Backups.cs`. Deleting (`SaveSlot.DeleteSave`, `Delete`) goes to the Recycle Bin and only after a question. The running campaign is always backed up before it is replaced.
 
 ## Typical changes
 
