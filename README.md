@@ -167,6 +167,12 @@ How the code is organised and how to change it: [docs/DEVELOPMENT.md](docs/DEVEL
   exe on a correct one, block update rules (new, update, unchanged, own block, locally changed, shipped blocks),
   local file detection, block download checks, settings and state files.
 
+## Support
+
+The app is free. **♥ Support** in the title bar shows two ways to support my work. The money pays for my AI subscriptions, which make
+it possible for me to write new tools and missions: [Ko-fi](https://ko-fi.com/blitzkneisser) or
+[Buy Me a Coffee](https://buymeacoffee.com/blitzkneisser). The app only opens the page in your browser when you click a button there.
+
 ## License
 
 [MIT](LICENSE), Copyright (c) 2026 blitzkneisser.

@@ -8,6 +8,6 @@ if exist work_ui rmdir /s /q work_ui
 mkdir work_ui
 "%CSC%" /nologo /codepage:65001 /main:UiTest /out:work_ui\UiTest.exe /resource:..\app.ico,app.ico ^
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll ^
-  ..\src\Version.cs ..\src\Core.cs ..\src\Updater.cs ..\src\Controls.cs ..\src\ImportDialog.cs ..\src\MainForm.cs UiTest.cs || exit /b 1
+  ..\src\Version.cs ..\src\Core.cs ..\src\Updater.cs ..\src\Controls.cs ..\src\Support.cs ..\src\ImportDialog.cs ..\src\MainForm.cs UiTest.cs || exit /b 1
 work_ui\UiTest.exe
 exit /b %errorlevel%

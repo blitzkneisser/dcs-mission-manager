@@ -18,6 +18,7 @@ its user is in the [README](../README.md); this file does not repeat it.
 | `src\MainForm.cs` | Main window: layout in the constructor, then sections for window frame, updates, local files, content |
 | `src\ImportDialog.cs` | Import dialog |
 | `src\Controls.cs` | `Theme` (all colours) and the self-drawn controls (`RoundButton`, `MissionCard`, ...) |
+| `src\Support.cs` | Support button and window; the same file in all three apps except for the namespace |
 | `src\Version.cs` | The only place for the version, and the GitHub addresses |
 
 `Core.cs` and `Updater.cs` must not use WinForms: `tests\test.cmd` compiles them without the UI. Put logic there and

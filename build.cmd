@@ -10,7 +10,7 @@ if not exist "%CSC%" ( echo csc.exe not found & exit /b 1 )
 cd /d "%~dp0"
 "%CSC%" /nologo /codepage:65001 /target:winexe /optimize+ /out:MissionScriptingManager.exe /win32icon:app.ico /resource:app.ico,app.ico ^
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll ^
-  src\Version.cs src\Core.cs src\Updater.cs src\Controls.cs src\ImportDialog.cs src\MainForm.cs
+  src\Version.cs src\Core.cs src\Updater.cs src\Controls.cs src\Support.cs src\ImportDialog.cs src\MainForm.cs
 if errorlevel 1 ( echo BUILD FAILED & if "%~1"=="" pause & exit /b 1 )
 echo built: %~dp0MissionScriptingManager.exe
 if /i "%~1"=="setup" call :setup || exit /b 1

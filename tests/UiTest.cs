@@ -102,6 +102,28 @@ static class UiTest
             "CheckForUpdates=false", "BlocksApiUrl=" + new Uri(listing).AbsoluteUri });
     }
 
+    // The Support button opens the window; its two buttons lead to the right pages (no browser is started here); Esc closes it.
+    static void Support()
+    {
+        List<string> opened = new List<string>(); SupportDialog.Open = delegate(string u) { opened.Add(u); }; bool shown = false, readable = true; MethodInfo click = typeof(Control).GetMethod("OnClick", Hidden);
+        RoundButton button = null; foreach (Control c in ((Control)Field("header")).Controls) if (c.Text.EndsWith(" Support")) button = (RoundButton)c;
+        Check("support button is in the header", button != null && button.Visible); if (button == null) return;
+        foreach (Control c in button.Parent.Controls) if (c != button && c.Visible && c.Bounds.IntersectsWith(button.Bounds)) Check("support button covers " + c.Text, false);
+        System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 400;
+        t.Tick += delegate
+        {
+            t.Stop(); SupportDialog d = null; foreach (Form f in Application.OpenForms) if (f is SupportDialog) d = (SupportDialog)f; if (d == null) return; shown = true;
+            foreach (Control c in new List<Control>(Cast(d.Controls))) { if (c is RoundButton) click.Invoke(c, new object[] { EventArgs.Empty }); if (c is Label && TextRenderer.MeasureText(c.Text, c.Font, new Size(c.Width, 0), TextFormatFlags.WordBreak).Height > c.Height) readable = false; }
+            using (Bitmap b = new Bitmap(d.Width, d.Height)) { d.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(dir, "support.png")); }
+            typeof(SupportDialog).GetMethod("OnKeyDown", Hidden).Invoke(d, new object[] { new KeyEventArgs(Keys.Escape) });
+        };
+        t.Start(); click.Invoke(button, new object[] { EventArgs.Empty });
+        Check("support window: both links, whole text visible", shown && readable && string.Join(" ", opened.ToArray()) == "https://ko-fi.com/blitzkneisser https://buymeacoffee.com/blitzkneisser");
+        Control update = (Control)Field("updateBtn"); int x = button.Left; Size full = form.Size; form.Size = form.MinimumSize; update.Visible = true; Pump(100); Shot("support_update.png"); Check("update button pushes the support button aside", button.Right <= update.Left && button.Left > 0);
+        update.Visible = false; form.Size = full; Pump(100); Check("and back", button.Left == x);
+    }
+    static List<Control> Cast(Control.ControlCollection l) { List<Control> r = new List<Control>(); foreach (Control c in l) r.Add(c); return r; }
+
     [STAThread]
     static int Main()
     {
@@ -109,6 +131,7 @@ static class UiTest
         Setup();
         Thread t = new Thread(Watch); t.IsBackground = true; t.Start();
         form = new MainForm(); form.Show(); Pump(300);
+        Support();
 
         Pick("gone.lua");
         Check("GitHub never checked: no label, delete off", !Badge("gone.lua") && !Badge("own.lua") && !DeleteBtn.Enabled);

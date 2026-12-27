@@ -86,6 +86,7 @@ namespace MissionScriptingManager
             updateBtn.Location = new Point(header.Width - 82 - 12 - updateBtn.Width, 12); updateBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             updateBtn.Click += delegate { InstallAppUpdate(); };
             header.Controls.Add(updateBtn);
+            RoundButton supportBtn = SupportDialog.HeaderButton(this); header.Controls.Add(supportBtn); SupportDialog.Place(supportBtn, updateBtn, -88);
             minBtn.Click += delegate { WindowState = FormWindowState.Minimized; };
             closeBtn.Click += delegate { Close(); };
 
