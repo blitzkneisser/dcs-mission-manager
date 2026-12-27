@@ -14,3 +14,4 @@ dist/
 *.old
 *.new
 tests/work_ui/
+presets/

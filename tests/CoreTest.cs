@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using MissionScriptingManager;
+using MissionManager;
 
 static class CoreTest
 {
@@ -99,10 +99,157 @@ static class CoreTest
 
         // settings keep unknown keys
         string ini = Path.Combine(work, "settings.ini");
-        File.WriteAllText(ini, "[MissionScriptingManager]\r\nMissionScriptingPath=C:\\x\\MissionScripting.lua\r\nFoo=bar\r\n");
+        File.WriteAllText(ini, "[MissionManager]\r\nMissionScriptingPath=C:\\x\\MissionScripting.lua\r\nFoo=bar\r\n");
         Settings s1 = new Settings(ini); s1.Set("CheckForUpdates", "false"); s1.Save();
         Settings s2 = new Settings(ini);
         Check("settings: new key saved, old keys kept", !s2.GetBool("CheckForUpdates", true) && s2.Get("Foo", "") == "bar" && s2.Get("MissionScriptingPath", "") == "C:\\x\\MissionScripting.lua");
+    }
+
+    static void SavegameTests(string work, string blocksDir)
+    {
+        // the rule in the shipped blocks, and no way out of Saved Games\DCS
+        List<Block> shipped = Core.LoadBlocks(blocksDir, new List<string>());
+        SaveRule four = SaveRule.Of(shipped.First(b => b.FileName == "4s_save.lua")), hawg = SaveRule.Of(shipped.First(b => b.FileName == "hawgsave.lua"));
+        Check("savegames: rules of the shipped blocks", four != null && four.Folder == "4S" && four.NotFiles == "4S_survey_*" && four.OldBackups == "4S_save_backups" &&
+              hawg != null && hawg.Files == "tankbuster_save.txt" && hawg.Folder == "Tankbuster_Tuesday" && hawg.OldBackups == "");
+        Func<string, SaveRule> rule = s => SaveRule.Of(Block.Parse("--T begin\nlocal a = 1\n\t-- saves: " + s + "\n--T end", "t.lua"));
+        Check("savegames: only plain names below persistence\\", rule("a.txt -> persistence/A") != null && rule("../a.txt -> persistence/A") == null && rule("a.txt -> persistence/../A") == null &&
+              rule("a.txt -> other/A") == null && rule("a.lua -> persistence/A") == null && rule("a.txt -> persistence/A; backups ..") == null && rule("C:/a.txt -> persistence/A") == null);
+
+        string dir = Path.Combine(work, "saves"), saved = Path.Combine(dir, "DCS"), target = Path.Combine(dir, "MissionScripting.lua"), backups = Path.Combine(dir, "backup");
+        string home = Path.Combine(saved, "persistence", "T"), oldBackups = Path.Combine(saved, "T_backups");
+        Directory.CreateDirectory(oldBackups); Directory.CreateDirectory(home);
+        Block now = Block.Parse("--T begin\nlocal a = 2\n-- saves: T_*.txt -> persistence/T; not T_no_*; backups T_backups\n--T end", "t.lua");
+        Block other = Block.Parse("--O begin\n-- saves: other.txt -> persistence/O\n--O end", "o.lua");
+        List<Block> blocks = new List<Block> { now, other };
+        string head = "dofile('x')\r\n\r\n", tail = Core.Anchor + "\r\ndo\r\nend\r\n";
+        File.WriteAllText(target, head + "--T begin\r\nlocal a = 1\r\n--T end\r\n\r\n" + tail);
+        Action<string, string> put = (p, t) => File.WriteAllText(Path.Combine(saved, p), t); Func<string, string> get = p => File.ReadAllText(Path.Combine(saved, p));
+        put("T_a.txt", "A"); put("T_b.txt", "B old"); put(Path.Combine("persistence", "T", "T_b.txt"), "B new"); put("T_no_1.txt", "N"); put("other.txt", "O"); put(Path.Combine("T_backups", "k.txt"), "K");
+        List<OldSaves> found = Savegames.Find(File.ReadAllText(target), blocks, saved);
+        Check("savegames: found for the installed block only", found.Count == 1 && found[0].Block == now && found[0].Files.Count == 2);
+        Check("savegames: nothing without the block or the folder", Savegames.Find(head + tail, blocks, saved).Count == 0 && Savegames.Find(File.ReadAllText(target), blocks, Path.Combine(dir, "missing")).Count == 0);
+        int n = Savegames.Move(found, saved, target, backups);
+        Check("savegames: older block updated first, rest of the file as before", File.ReadAllText(target) == head + now.Body.Replace("\n", "\r\n") + "\r\n\r\n" + tail && Directory.GetFiles(backups).Length == 1);
+        Check("savegames: moved, a newer save stays", n == 2 && get(Path.Combine("persistence", "T", "T_a.txt")) == "A" && get(Path.Combine("persistence", "T", "T_b.txt")) == "B new" && !File.Exists(Path.Combine(saved, "T_a.txt")) && !File.Exists(Path.Combine(saved, "T_b.txt")));
+        string[] kept = Directory.GetFiles(Path.Combine(home, "backups")).Select(p => File.ReadAllText(p)).OrderBy(t => t, StringComparer.Ordinal).ToArray();
+        Check("savegames: copy of each and the old backups in backups\\", string.Join("|", kept) == "A|B old|K" && !Directory.Exists(oldBackups));
+        Check("savegames: other files left alone", get("T_no_1.txt") == "N" && get("other.txt") == "O");
+        Check("savegames: second check finds nothing", Savegames.Find(File.ReadAllText(target), blocks, saved).Count == 0);
+        put("T_a.txt", "A2"); found = Savegames.Find(File.ReadAllText(target), blocks, saved); File.Delete(target);
+        Check("savegames: MissionScripting.lua missing = nothing moved", Throws(() => Savegames.Move(found, saved, target, backups)) && get("T_a.txt") == "A2");
+
+        string dcs = Path.Combine(dir, "game"), ms = Path.Combine(dcs, "Scripts", "MissionScripting.lua"); Directory.CreateDirectory(dcs);
+        bool none = Savegames.Variant(ms) == ""; File.WriteAllText(Path.Combine(dcs, "dcs_variant.txt"), "openbeta\r\n");
+        Check("savegames: folder name from dcs_variant.txt", none && Savegames.Variant(ms) == ".openbeta" && Savegames.Locate(ms).EndsWith("DCS.openbeta"));
+    }
+
+    static string Diff(Campaign c, Situation a, Situation b)
+    {
+        return string.Join(" ", c.Places.Where(p => a.Owner[p.Name] != b.Owner[p.Name]).Select(p => p.Name + "=" + b.Owner[p.Name]).OrderBy(t => t, StringComparer.Ordinal).ToArray());
+    }
+
+    static void CampaignTests(string work, string campaignsDir)
+    {
+        List<Campaign> all = Campaign.All();
+        Check("campaigns: built into the program", string.Join(",", all.Select(c => c.File).ToArray()) == "4S_Black_Sea_Shanty,4S_Mind_the_Gap" && all.Count == Directory.GetFiles(campaignsDir, "*.json").Length);
+        Campaign bss = all[0], mtg = all[1]; string why;
+        Check("campaigns: every fixed preset is possible", all.All(c => c.Fixed.Count > 0 && c.Fixed.All(p => c.Possible(p.Situation) && !p.Own)));
+        Check("campaigns: every link leads to known places", all.All(c => c.Links.Concat(c.OtherLinks).All(l => l.Length == 2 && c.Find(l[0]) != null && c.Find(l[1]) != null)));
+        Check("campaigns: the cleared map is possible, only the home bases are held", all.All(c => c.Possible(c.Empty()) && c.Empty().Count("blue") == 1 && c.Empty().Count("red") == 1));
+        Check("rule: Mind the Gap needs its connection behind the front", mtg.OtherLinks.Any(l => l.Contains("Giebelstadt")) && mtg.Fixed[0].Situation.Owner["Giebelstadt"] == "blue");
+
+        Situation balanced = bss.Fixed[1].Situation, empty = bss.Empty();
+        Check("rule: home base stays", bss.Give(balanced, "Kutaisi", "red", out why) == null && why.Contains("home base"));
+        Check("rule: no connection to the home base = refused", bss.Give(balanced, "Gudauta", "blue", out why) == null && why.Contains("no connection to Kutaisi"));
+        Check("rule: no hole behind the front", bss.Give(balanced, "Batumi", "neutral", out why) == null && why.Contains("behind the front"));
+        Situation s = bss.Give(balanced, "Gali", "blue", out why);
+        Check("rule: next place = only this one", Diff(bss, balanced, s) == "Gali=blue" && balanced.Owner["Gali"] == "neutral");
+        s = bss.Give(bss.Give(empty, "Senaki-Kolkhi", "blue", out why), "Poti Port Depot", "blue", out why);
+        Check("rule: a place cut off from the front goes with it", s.Owner["Batumi"] == "blue" && s.Owner["Kobuleti"] == "blue" && s.Owner["Lanchkhuti"] == "blue" && bss.Possible(s));
+        s = bss.Give(balanced, "Gagra", "neutral", out why);
+        Check("rule: what loses its connection becomes neutral", s.Owner["Pitsunda"] == "neutral" && s.Owner["Gudauta"] == "neutral" && bss.Possible(s));
+        // whatever is clicked, the result is possible, and every fixed preset can be made from the cleared map
+        Random rnd = new Random(4); bool ok = true; int done = 0;
+        foreach (Campaign c in all)
+        {
+            Situation q = c.Empty();
+            for (int i = 0; i < 3000; i++)
+            {
+                Situation t = c.Give(q, c.Places[rnd.Next(c.Places.Count)].Name, new[] { "blue", "red", "neutral" }[rnd.Next(3)], out why);
+                if (t == null) { ok &= why.Length > 0; continue; }
+                ok &= c.Possible(t); q = t; done++;
+            }
+            foreach (Preset p in c.Fixed)
+            {
+                q = c.Empty();
+                for (int round = 0; round < 40 && !q.SameOwners(p.Situation); round++)
+                    foreach (Place z in c.Places) { string o = p.Situation.Owner[z.Name]; if (o != "neutral") q = c.Give(q, z.Name, o, out why) ?? q; }
+                ok &= q.SameOwners(p.Situation);
+            }
+        }
+        Check("rule: 6000 random clicks (" + done + " accepted), all results possible; fixed presets can be made by hand", ok && done > 300);
+        Situation broken = balanced.Copy(); broken.Owner["Gagra"] = "blue"; Check("rule: a cut off place is not possible", !bss.Possible(broken));
+        broken = balanced.Copy(); broken.Owner.Remove("Gali"); Check("rule: a missing place is not possible", !bss.Possible(broken));
+
+        // text of the save
+        s = bss.Read(bss.Write(balanced)); Check("save: written and read again", s != null && s.SameOwners(balanced) && s.Title == "Balanced" && bss.Possible(s));
+        Situation rus = bss.Fixed[2].Situation;
+        Check("save: attack forces of the third start", rus.ValidConvoys().Count == 2 && bss.Write(rus).Split('\n').Count(l => l.StartsWith("convoy|")) == 2);
+        s = bss.Give(rus, "Senaki-Kolkhi", "red", out why); Check("save: an attack force without a target is left out", s.ValidConvoys().Count == 1 && s.ValidConvoys()[0].StartsWith("convoy|blue|"));
+        Check("save: of another map = not read", mtg.Read(bss.Write(balanced)) == null);
+
+        // own presets
+        string dir = Path.Combine(work, "presets"), saved = Path.Combine(work, "campaign_saves");
+        Situation mine = bss.Give(balanced, "Gali", "blue", out why); Preset own = bss.SavePreset(dir, mine, " My | front: 1/2 ");
+        Check("preset: saved and listed after the fixed ones", own.Own && own.Title == "My   front: 1/2" && bss.Presets(dir).Count == 4 && bss.Presets(dir)[3].Situation.SameOwners(mine) && mtg.Presets(dir).Count == 1);
+        bss.SavePreset(dir, balanced, "my   FRONT: 1/2"); Check("preset: same name = replaced", bss.Presets(dir).Count == 4 && bss.Presets(dir)[3].Situation.SameOwners(balanced));
+        bss.SavePreset(dir, mine, "My ! front_ 1_2"); Check("preset: names that give the same file name both stay", bss.Presets(dir).Count == 5);
+        Check("preset: fixed ones cannot be replaced or deleted", Throws(() => bss.SavePreset(dir, mine, "balanced")) && Throws(() => Campaign.DeletePreset(bss.Fixed[0])) && Throws(() => bss.SavePreset(dir, mine, " ")) && Throws(() => bss.SavePreset(dir, broken, "x")));
+        foreach (Preset p in bss.Presets(dir).Where(p => p.Own)) Campaign.DeletePreset(p); Check("preset: own ones deleted", bss.Presets(dir).Count == 3);
+
+        // installed missions and their version
+        string missions = Path.Combine(saved, "Missions", "Multi"); Directory.CreateDirectory(missions);
+        Action<string, string> miz = (name, v) =>
+        {
+            using (FileStream f = new FileStream(Path.Combine(missions, name), FileMode.Create)) using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(f, System.IO.Compression.ZipArchiveMode.Create))
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("l10n/DEFAULT/dictionary").Open())) w.Write("dictionary = { [\"a\"] = \"Text\\\nVersion " + v + "\" }");
+        };
+        Check("missions: nothing found = no campaign", bss.Installed(saved, Campaign.MissionFiles(saved)).Count == 0);
+        miz("4S_Black_Sea_Shanty_sp_dyn.miz", "1.10.1"); miz("4S_Black_Sea_Shanty_sp_dyn_v1.12.0.miz", "1.12.0"); miz("4S_Black_Sea_Shanty_sp_dyn_fow.miz", "1.9.0"); miz("4S_Black_Sea_Shanty_sp.miz", "1.9.0"); File.WriteAllText(Path.Combine(missions, "4S_Mind_the_Gap_mp.miz"), "no zip");
+        List<CampaignVersion> found = bss.Installed(saved, Campaign.MissionFiles(saved)), gap = mtg.Installed(saved, Campaign.MissionFiles(saved));
+        Check("missions: versions found, the newest file counts, the old _sp is none", string.Join(" ", found.Select(v => v.Key + "=" + v.Number).ToArray()) == "sp_dyn=1.12.0 sp_dyn_fow=1.9.0");
+        Check("missions: damaged file = version unknown", gap.Count == 1 && gap[0].Number == null && gap[0].Mission != null);
+
+        // start: first without a campaign, then over a running one
+        string file = bss.SavePath(saved, "sp_dyn"); Backup kept = bss.Start(saved, "sp_dyn", balanced);
+        Check("start: new save, no backup without a campaign", kept == null && File.ReadAllText(file) == bss.Write(balanced) && bss.Installed(saved, new string[0]).Count == 1);
+        File.WriteAllText(file, "running"); kept = bss.Start(saved, "sp_dyn", mine);
+        Check("start: running campaign backed up with a comment", File.ReadAllText(kept.File) == "running" && kept.Comment.Contains("Balanced") && File.ReadAllText(file) == bss.Write(mine));
+        File.WriteAllText(bss.OldPath(saved, "sp_dyn"), "old"); Check("start: refused while a save is in the old folder", Throws(() => bss.Start(saved, "sp_dyn", balanced)) && File.ReadAllText(file) == bss.Write(mine)); File.Delete(bss.OldPath(saved, "sp_dyn"));
+        Check("start: impossible situation refused", Throws(() => bss.Start(saved, "sp_dyn", broken)) && File.ReadAllText(file) == bss.Write(mine));
+        BackupTests(saved, bss);
+    }
+
+    static void BackupTests(string saved, Campaign bss)
+    {
+        List<Block> blocks = new List<Block> { Block.Parse("--A begin\n-- saves: 4S_*.txt -> persistence/4S; not 4S_survey_*\n--A end", "a.lua"), Block.Parse("--B begin\n-- saves: t.txt -> persistence/Other\n--B end", "b.lua"), Block.Parse("--C begin\n--C end", "c.lua") };
+        string home = Savegames.Home(saved, "4S"), other = Savegames.Home(saved, "Other"); Directory.CreateDirectory(Path.Combine(other, "backups"));
+        File.WriteAllText(Path.Combine(home, "4S_survey_x.txt"), "s"); File.WriteAllText(Path.Combine(home, "4S_Black_Sea_Shanty_sp_dyn_fow.txt"), "fow"); File.WriteAllText(Path.Combine(other, "backups", "t_20260101_120000_before_move.txt"), "T");
+        List<SaveSlot> slots = SaveSlot.All(blocks, saved);
+        Check("backups: campaigns of all missions, also one that only has a backup", string.Join(" ", slots.Select(q => q.Stem + (q.Exists ? "" : "-")).ToArray()) == "4S_Black_Sea_Shanty_sp_dyn 4S_Black_Sea_Shanty_sp_dyn_fow t-");
+        Check("backups: copy from the move is recognised", slots[2].Backups().Count == 1 && slots[2].Backups()[0].Comment.StartsWith("Before the move") && slots[2].Backups()[0].Time == new DateTime(2026, 1, 1, 12, 0, 0));
+        SaveSlot slot = slots[1]; Check("backups: none for this version, although another name begins the same", slot.Backups().Count == 0 && slots[0].Backups().Count == 1);
+        Backup a = slot.Store("before Gudauta = \u00e4\r\n2nd line"), b = slot.Store("");
+        List<Backup> l = slot.Backups();
+        Check("backups: two in the same second, comment kept in one line", l.Count == 2 && a.File != b.File && l.Any(q => q.File == a.File && q.Comment == "before Gudauta = \u00e4 2nd line") && l.Any(q => q.File == b.File && q.Comment == ""));
+        slot.Note(b, "second"); slot.Note(a, "first"); l = slot.Backups();
+        Check("backups: comments changed, others stay", l.Any(q => q.File == a.File && q.Comment == "first") && l.Any(q => q.File == b.File && q.Comment == "second") && slots[0].Backups()[0].Comment.Contains("Balanced"));
+        Check("backups: restoring the present state is refused", Throws(() => slot.Restore(a)) && slot.Backups().Count == 2);
+        File.WriteAllText(slot.File, "later"); Backup kept = slot.Restore(a);
+        Check("backups: restored, the state before is a backup", File.ReadAllText(slot.File) == "fow" && File.ReadAllText(kept.File) == "later" && kept.Comment.Contains("(first)") && slot.Backups().Count == 3);
+        File.Delete(slot.File); Check("backups: restored without a running campaign", slot.Restore(a) == null && File.ReadAllText(slot.File) == "fow");
+        File.Delete(b.File); Check("backups: file gone = nothing changed", Throws(() => slot.Restore(b)) && File.ReadAllText(slot.File) == "fow");
     }
 
     static int Main(string[] a)
@@ -252,6 +399,8 @@ static class CoreTest
         Check("delete: two files with the same markers are recognised",
               Core.SharesMarkers(new List<Block> { hs, all[gi], Block.Parse(gone, "copy.lua") }, 1) && !Core.SharesMarkers(all, gi));
 
+        SavegameTests(work, blocksDir);
+        CampaignTests(work, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(blocksDir)), "campaigns"));
         UpdaterTests(work);
 
         Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");

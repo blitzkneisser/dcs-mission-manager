@@ -1,17 +1,17 @@
-; Inno Setup 6 script for MissionScripting Manager. Built by tools\package.ps1 (build.cmd setup / GitHub Actions):
-;   ISCC /DMyAppVersion=1.2.0 /DStageDir=<dist\stage\MissionScriptingManager> installer\MissionScriptingManager.iss
-; Per-user install without admin rights. Uninstall and upgrades keep settings.ini, backup\, blocks.state,
+; Inno Setup 6 script for MissionManager. Built by tools\package.ps1 (build.cmd setup / GitHub Actions):
+;   ISCC /DMyAppVersion=1.2.0 /DStageDir=<dist\stage\MissionManager> installer\MissionManager.iss
+; Per-user install without admin rights. Uninstall and upgrades keep settings.ini, backup\, presets\, blocks.state,
 ; update.log and every block file (shipped blocks are installed only if missing and never uninstalled).
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
 #endif
 #ifndef StageDir
-  #define StageDir "..\dist\stage\MissionScriptingManager"
+  #define StageDir "..\dist\stage\MissionManager"
 #endif
-#define MyAppName "MissionScripting Manager"
-#define MyAppExe "MissionScriptingManager.exe"
-#define MyAppUrl "https://github.com/blitzkneisser/dcs-missionscripting-manager"
+#define MyAppName "MissionManager"
+#define MyAppExe "MissionManager.exe"
+#define MyAppUrl "https://github.com/blitzkneisser/dcs-mission-manager"
 
 [Setup]
 AppId={{95EE46FC-22FE-4E81-93A4-4F2722B988FB}
@@ -25,7 +25,7 @@ AppSupportURL={#MyAppUrl}/issues
 AppUpdatesURL={#MyAppUrl}/releases
 VersionInfoVersion={#MyAppVersion}
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\MissionScriptingManager
+DefaultDirName={localappdata}\Programs\MissionManager
 DisableDirPage=auto
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -33,7 +33,7 @@ UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}
 SetupIconFile=..\app.ico
 OutputDir=..\dist
-OutputBaseFilename=MissionScriptingManager-Setup-{#MyAppVersion}
+OutputBaseFilename=MissionManager-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -42,6 +42,13 @@ RestartApplications=no
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; until 1.4.0 the program was called MissionScripting Manager: same AppId, so it is updated in its old folder
+Type: files; Name: "{app}\MissionScriptingManager.exe"
+Type: files; Name: "{app}\MissionScriptingManager.exe.old"
+Type: files; Name: "{autoprograms}\MissionScripting Manager.lnk"
+Type: files; Name: "{autodesktop}\MissionScripting Manager.lnk"
 
 [Files]
 Source: "{#StageDir}\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -59,7 +66,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: deskto
 Filename: "{app}\{#MyAppExe}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; files the app creates itself and that are safe to drop; settings.ini, backup\, blocks\ and blocks.state stay
+; files the app creates itself and that are safe to drop; settings.ini, backup\, presets\, blocks\ and blocks.state stay
 Type: files; Name: "{app}\{#MyAppExe}.old"
 Type: files; Name: "{app}\{#MyAppExe}.new"
 Type: files; Name: "{app}\remote.state"

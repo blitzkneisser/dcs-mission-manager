@@ -43,14 +43,14 @@ jobs:
         shell: cmd
         run: call tests\test.cmd
 
-      # ---- sign the exe (artifact configuration "exe": zip with MissionScriptingManager.exe)
+      # ---- sign the exe (artifact configuration "exe": zip with MissionManager.exe)
       - name: Upload unsigned exe
         if: env.SIGNING == 'true'
         id: upload-exe
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-exe
-          path: MissionScriptingManager.exe
+          path: MissionManager.exe
           if-no-files-found: error
 
       - name: Sign exe (SignPath)
@@ -73,8 +73,8 @@ jobs:
         if: env.SIGNING == 'true'
         shell: pwsh
         run: |
-          Copy-Item signed-exe\MissionScriptingManager.exe MissionScriptingManager.exe -Force
-          $s = Get-AuthenticodeSignature MissionScriptingManager.exe
+          Copy-Item signed-exe\MissionManager.exe MissionManager.exe -Force
+          $s = Get-AuthenticodeSignature MissionManager.exe
           "exe signature: $($s.Status) $($s.SignerCertificate.Subject)"
           if ($s.Status -ne 'Valid') { throw "signed exe has no valid signature" }
 
@@ -88,14 +88,14 @@ jobs:
         shell: pwsh
         run: .\tools\package.ps1
 
-      # ---- sign the setup (artifact configuration "setup": zip with MissionScriptingManager-Setup.exe;
+      # ---- sign the setup (artifact configuration "setup": zip with MissionManager-Setup.exe;
       #      a fixed name, so the SignPath configuration does not depend on the version)
       - name: Stage unsigned setup
         if: env.SIGNING == 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory unsigned-setup | Out-Null
-          Copy-Item "dist\MissionScriptingManager-Setup-*.exe" unsigned-setup\MissionScriptingManager-Setup.exe
+          Copy-Item "dist\MissionManager-Setup-*.exe" unsigned-setup\MissionManager-Setup.exe
 
       - name: Upload unsigned setup
         if: env.SIGNING == 'true'
@@ -103,7 +103,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-setup
-          path: unsigned-setup\MissionScriptingManager-Setup.exe
+          path: unsigned-setup\MissionManager-Setup.exe
           if-no-files-found: error
 
       - name: Sign setup (SignPath)
@@ -124,8 +124,8 @@ jobs:
         if: env.SIGNING == 'true'
         shell: pwsh
         run: |
-          $target = (Get-ChildItem "dist\MissionScriptingManager-Setup-*.exe").FullName
-          Copy-Item signed-setup\MissionScriptingManager-Setup.exe $target -Force
+          $target = (Get-ChildItem "dist\MissionManager-Setup-*.exe").FullName
+          Copy-Item signed-setup\MissionManager-Setup.exe $target -Force
           $s = Get-AuthenticodeSignature $target
           "setup signature: $($s.Status) $($s.SignerCertificate.Subject)"
           if ($s.Status -ne 'Valid') { throw "signed setup has no valid signature" }
@@ -139,5 +139,5 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $notes = "release-notes\$tag.md"
           $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
-          if (Test-Path $notes) { gh release create $tag @files --title "MissionScripting Manager $tag" --notes-file $notes }
-          else { gh release create $tag @files --title "MissionScripting Manager $tag" --generate-notes }
+          if (Test-Path $notes) { gh release create $tag @files --title "MissionManager $tag" --notes-file $notes }
+          else { gh release create $tag @files --title "MissionManager $tag" --generate-notes }

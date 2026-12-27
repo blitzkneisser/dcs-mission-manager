@@ -1,4 +1,4 @@
-// Core logic of MissionScriptingManager: reads the block files and adds / removes them in MissionScripting.lua.
+// Core logic of MissionManager: reads the block files and adds / removes them in MissionScripting.lua.
 // Plain C# 5 so it builds with the csc.exe of .NET Framework 4.x (no install needed).
 using System;
 using System.Collections.Generic;
@@ -7,7 +7,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     public enum BlockState { Missing, Installed, InstalledOtherVersion }
 

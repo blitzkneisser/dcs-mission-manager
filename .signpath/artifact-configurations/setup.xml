@@ -3,14 +3,14 @@
   SignPath artifact configuration, slug "setup" (used by .github/workflows/release.yml, step "Sign setup").
   Template only: SignPath reads artifact configurations from its web UI, not from this repository.
   Create it in SignPath: Project > Artifact configurations > Add, slug "setup", paste this XML.
-  The workflow uploads the installer under the fixed name MissionScriptingManager-Setup.exe and renames it
-  back to MissionScriptingManager-Setup-<version>.exe after signing.
+  The workflow uploads the installer under the fixed name MissionManager-Setup.exe and renames it
+  back to MissionManager-Setup-<version>.exe after signing.
   No file metadata restrictions here: Inno Setup pads the version resource strings of the setup with spaces
   (e.g. "1.2.0" + 45 spaces), which would not match an exact product-name / product-version restriction.
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="MissionScriptingManager-Setup.exe" product-name="MissionScripting Manager">
+    <pe-file path="MissionManager-Setup.exe" product-name="MissionManager">
       <authenticode-sign/>
     </pe-file>
   </zip-file>

@@ -1,4 +1,4 @@
-# MissionScripting Manager
+# MissionManager
 
 Read `docs/DEVELOPMENT.md` before changing code: structure, file formats, rules and recipes for typical changes.
 Update it in the same commit when one of these changes.

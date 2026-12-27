@@ -1,0 +1,154 @@
+// Savegames of the missions: a block may say in a comment where its saves were and where they are now, for example
+//   -- saves: 4S_*.txt -> persistence/4S; not 4S_survey_*; backups 4S_save_backups
+// "4S_*.txt" = files directly in Saved Games\DCS (the old place), "persistence/4S" = new folder below it, "not" = files that are
+// no savegames, "backups" = old backup folder that moves too. The last two are optional. MainForm offers to move what it finds.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace MissionManager
+{
+    public class SaveRule
+    {
+        public string Files, Folder, NotFiles = "", OldBackups = "";
+
+        // Block files come from the internet: only plain names, and only a folder below persistence\.
+        static readonly Regex Rx = new Regex(@"^[ \t]*--[ \t]*saves:[ \t]*([\w\-*]+\.txt)[ \t]*->[ \t]*persistence/([\w\-]+)[ \t]*" +
+            @"(?:;[ \t]*not[ \t]+([\w\-*.]+)[ \t]*)?(?:;[ \t]*backups[ \t]+([\w\-]+)[ \t]*)?$", RegexOptions.Multiline);
+
+        // null when the block does not name an old place
+        public static SaveRule Of(Block b)
+        {
+            Match m = Rx.Match(b.Body);
+            if (!m.Success) return null;
+            SaveRule r = new SaveRule();
+            r.Files = m.Groups[1].Value; r.Folder = m.Groups[2].Value; r.NotFiles = m.Groups[3].Value; r.OldBackups = m.Groups[4].Value;
+            return r;
+        }
+
+        static bool Like(string name, string pattern)
+        {
+            return pattern.Length > 0 && Regex.IsMatch(name, "^" + Regex.Escape(pattern).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase);
+        }
+
+        public bool IsSave(string name) { return Like(name, Files) && !Like(name, NotFiles); }
+
+        public List<string> OldFiles(string saved)
+        {
+            List<string> l = new List<string>();
+            if (!Directory.Exists(saved)) return l;
+            foreach (string p in Directory.GetFiles(saved))
+                if (IsSave(Path.GetFileName(p))) l.Add(p);
+            l.Sort(StringComparer.OrdinalIgnoreCase);
+            return l;
+        }
+    }
+
+    // savegames of one block at the old place
+    public class OldSaves
+    {
+        public Block Block; public SaveRule Rule; public List<string> Files;
+    }
+
+    public static class Savegames
+    {
+        // Only for blocks that are in MissionScripting.lua (any version): without its block a mission has no saves to look after.
+        public static List<OldSaves> Find(string scriptText, IList<Block> blocks, string saved)
+        {
+            List<OldSaves> l = new List<OldSaves>();
+            foreach (Block b in blocks)
+            {
+                SaveRule r = SaveRule.Of(b);
+                if (r == null || Core.StateOf(scriptText, b) == BlockState.Missing) continue;
+                OldSaves o = new OldSaves(); o.Block = b; o.Rule = r; o.Files = r.OldFiles(saved);
+                if (o.Files.Count > 0) l.Add(o);
+            }
+            return l;
+        }
+
+        // Updates older blocks first (they only know the old place), then moves. Every file is copied to backups\ before.
+        // A save that already exists in the new folder is the newer one and stays. Returns the number of moved files.
+        public static int Move(IList<OldSaves> list, string saved, string target, string scriptBackups)
+        {
+            if (Core.DcsRunning()) throw new ApplyException("DCS is running. Please close DCS and try again.\nNothing was moved.");
+            List<Block> blocks = new List<Block>(); List<bool> on = new List<bool>();
+            foreach (OldSaves o in list) { blocks.Add(o.Block); on.Add(true); }
+            Core.Apply(target, blocks, on, scriptBackups);
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss"); int n = 0;
+            foreach (OldSaves o in list)
+            {
+                string home = Home(saved, o.Rule.Folder), backups = Path.Combine(home, "backups");
+                Directory.CreateDirectory(backups);
+                foreach (string p in o.Files)
+                {
+                    if (!File.Exists(p)) continue;
+                    string dst = Path.Combine(home, Path.GetFileName(p));
+                    Copy(p, Free(Path.Combine(backups, Path.GetFileNameWithoutExtension(p) + "_" + stamp + "_before_move"), ".txt"));
+                    if (!File.Exists(dst)) Copy(p, dst);
+                    File.Delete(p); n++;
+                }
+                string old = Path.Combine(saved, o.Rule.OldBackups);
+                if (o.Rule.OldBackups.Length == 0 || !Directory.Exists(old)) continue;
+                foreach (string p in Directory.GetFiles(old))
+                {
+                    string dst = Path.Combine(backups, Path.GetFileName(p));
+                    if (!File.Exists(dst)) File.Move(p, dst);
+                }
+                if (Directory.GetFileSystemEntries(old).Length == 0) Directory.Delete(old);
+            }
+            return n;
+        }
+
+        public static string Home(string saved, string folder) { return Path.Combine(Path.Combine(saved, "persistence"), folder); }
+
+        public static string Free(string stem, string ext)
+        {
+            string p = stem + ext; int n = 1;
+            while (File.Exists(p)) p = stem + "_" + (n++) + ext;
+            return p;
+        }
+
+        public static bool Same(string x, string y)
+        {
+            byte[] a = File.ReadAllBytes(x), b = File.ReadAllBytes(y); bool same = a.Length == b.Length;
+            for (int i = 0; same && i < a.Length; i++) same = a[i] == b[i];
+            return same;
+        }
+
+        public static void Copy(string from, string to)
+        {
+            File.Copy(from, to);
+            if (!Same(from, to)) throw new IOException("The copy differs from the original: " + to);
+        }
+
+        [DllImport("shell32.dll")]
+        static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+
+        // The folder DCS writes to: Saved Games\DCS, or Saved Games\DCS.<name> when <DCS>\dcs_variant.txt gives a name.
+        public static string Locate(string missionScripting)
+        {
+            string games = null; IntPtr s = IntPtr.Zero;
+            try
+            {
+                if (SHGetKnownFolderPath(new Guid("4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4"), 0, IntPtr.Zero, out s) == 0) games = Marshal.PtrToStringUni(s);
+                Marshal.FreeCoTaskMem(s);
+            }
+            catch { }
+            if (string.IsNullOrEmpty(games)) games = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+            return Path.Combine(games, "DCS" + Variant(missionScripting));
+        }
+
+        public static string Variant(string missionScripting)
+        {
+            try
+            {
+                string f = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(missionScripting)), "dcs_variant.txt");
+                string v = File.Exists(f) ? File.ReadAllText(f).Trim() : "";
+                return Regex.IsMatch(v, @"^[\w\-]+$") ? "." + v : "";
+            }
+            catch { return ""; }
+        }
+    }
+}

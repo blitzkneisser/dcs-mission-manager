@@ -1,11 +1,11 @@
 // "Support" button of the header and its window: why support helps, and the two pages for it.
-// Shared by MissionScripting Manager, Mission Viewer and Loadout Manager: the files differ only in the namespace, change all three together.
+// Shared by MissionManager, Mission Viewer and Loadout Manager: the files differ only in the namespace, change all three together.
 using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     class SupportDialog : Form
     {

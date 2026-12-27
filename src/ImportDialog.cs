@@ -5,7 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     public class ImportDialog : Form
     {

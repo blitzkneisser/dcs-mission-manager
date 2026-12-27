@@ -1,20 +1,27 @@
-# MissionScripting Manager
+# MissionManager
 
-A small Windows tool that adds or removes the persistence blocks of DCS World missions in
-`<DCS>\Scripts\MissionScripting.lua` with one switch per mission.
+A small Windows tool for DCS World missions that keep their progress:
+
+- **Campaigns**: start a campaign of the Small Scale Skirmish Series (4S: Black Sea Shanty, Mind the Gap) from a preset, or decide on a
+  map who holds which place. This tab only appears when one of these missions is found.
+- **Savegames**: back up campaigns with a comment, and restore them.
+- **Persistence**: add or remove the save blocks of missions in `<DCS>\Scripts\MissionScripting.lua` with one switch per mission.
+
+Until version 1.4.0 it was called MissionScripting Manager. Installed copies update to the new name by themselves; a copy updated
+from inside the program keeps its old file name, the installer replaces it and its shortcuts.
 
 ![Screenshot](screenshot.png)
 
 ## Install
 
-Download from the [latest release](https://github.com/blitzkneisser/dcs-missionscripting-manager/releases/latest):
+Download from the [latest release](https://github.com/blitzkneisser/dcs-mission-manager/releases/latest):
 
-- **`MissionScriptingManager-Setup-<version>.exe`** (recommended): installs for the current user only, no admin
-  rights needed, into `%LOCALAPPDATA%\Programs\MissionScriptingManager`, with a Start menu entry and an optional
+- **`MissionManager-Setup-<version>.exe`** (recommended): installs for the current user only, no admin
+  rights needed, into `%LOCALAPPDATA%\Programs\MissionManager`, with a Start menu entry and an optional
   desktop icon. Uninstall via Windows Settings > Apps. Uninstalling or upgrading never deletes `settings.ini`,
-  `backup\` or any block file (your own, imported or edited blocks stay).
-- **`MissionScriptingManager-<version>-portable.zip`**: unzip anywhere and start `MissionScriptingManager.exe`.
-- `MissionScriptingManager.exe`: the program alone (it downloads the blocks on first start).
+  `backup\`, `presets\` or any block file (your own, imported or edited blocks stay).
+- **`MissionManager-<version>-portable.zip`**: unzip anywhere and start `MissionManager.exe`.
+- `MissionManager.exe`: the program alone (it downloads the blocks on first start).
 
 Requires Windows 10/11 (.NET Framework 4.x is part of Windows).
 
@@ -29,8 +36,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 [SignPath Foundation](https://signpath.org).
 
 - Only release files built by the GitHub Actions workflow (`.github/workflows/release.yml`) from the public
-  source code of this repository are signed: `MissionScriptingManager.exe` and
-  `MissionScriptingManager-Setup-<version>.exe`. Local builds are never signed.
+  source code of this repository are signed: `MissionManager.exe` and
+  `MissionManager-Setup-<version>.exe`. Local builds are never signed.
 - Every signing request is approved by hand.
 - Team roles:
   - Committers (may change the source without further review): [blitzkneisser](https://github.com/blitzkneisser)
@@ -47,13 +54,38 @@ are plain downloads; like any web request they reveal your IP address and the ap
 GitHub, see the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 Everything else (settings, backups, logs) stays on your computer.
 
-## Usage
+## Campaigns
 
-1. Start MissionScripting Manager. The path to `MissionScripting.lua` is detected automatically (registry,
+1. Close DCS. Pick the mission and its version (`_mp`, `_sp_dyn` ...). Versions are found in `Saved Games\DCS\Missions` and its subfolders.
+2. Pick a preset under **START**, or change it on the map: choose a side above the map, then click the places it gets.
+   **Clear** makes everything neutral except the home bases, **Undo** takes back one step.
+3. **Start campaign**. A running campaign of this version is backed up first (tab Savegames) and needs a second click.
+
+Only possible situations can be made: every place of a side is connected to its home base through its own places, and neutral places lie
+between the two sides, never behind a front. What follows from a click is changed with it and named in the status line. Orange lines are
+roads between places of different owners, dashed lines connections without a road.
+
+**Save preset...** keeps the situation on the map as your own preset, **Delete** removes one of your own. The presets of the missions
+cannot be deleted or replaced. Own presets are text files in `presets\` next to the program.
+
+The mission needs the block `4S_save` (tab Persistence), otherwise it could not load the campaign.
+
+## Savegames
+
+The left list shows the campaigns of all missions whose block names a savegame folder, the right one the backups of the chosen campaign.
+
+- **Back up...** copies the campaign, with a comment if you like. This also works while DCS is running.
+- **Restore...** puts a backup in place of the running campaign, after a question. The present state is backed up first. DCS must be closed.
+- **Change comment...** and **Open folder** do what they say. The backups are plain copies in `Saved Games\DCS\persistence\<mission>\backups`,
+  the comments are in `comments.txt` there. The program never deletes a backup.
+
+## Persistence
+
+1. Start MissionManager. The path to `MissionScripting.lua` is detected automatically (registry,
    Steam libraries, common install folders); if not, pick it with **Browse...**.
 2. Turn the orange switch of a mission on or off (click the switch, double-click the card or press Space).
    A switch that is on at start means: the block is in the file right now. Clicking a card shows the block on the right.
-3. Click **Apply**, then **Exit**.
+3. Click **Apply**.
 
 After a DCS update or repair (which restores the original file) just start the tool and click **Apply** again.
 
@@ -84,6 +116,16 @@ After a DCS update or repair (which restores the original file) just start the t
 - Blocks that are still on GitHub cannot be deleted, because the next check would download them again. Turn their
   switch off instead.
 
+## Savegames at the old place
+
+Savegames have a folder for each mission in `Saved Games\DCS\persistence`. When the tool finds savegames of an installed block directly in
+`Saved Games\DCS`, where they were until 2026-12-27, the status line offers **Move...**. After a question it
+
+- updates an older version of the block in `MissionScripting.lua` first (with a backup), because that one only knows the old folder;
+- copies every file to `persistence\<mission>\backups\`, then moves it. A savegame that already exists in the new folder is kept.
+
+Nothing is moved while DCS is running. Without moving, the new blocks still read a save at the old place as long as there is none in the new folder.
+
 ## Updates
 
 - **Check for updates on start** (switch in the title bar, on by default) checks in the background, without
@@ -107,15 +149,19 @@ After a DCS update or repair (which restores the original file) just start the t
 - `blocks\*.lua`: one file per mission. First line = begin marker, last line = end marker, both Lua comments,
   for example `--HawgSave begin (Tankbuster Tuesday campaign save)` ... `--HawgSave end`.
   Every file becomes one card. The text in parentheses is shown as the description.
-  - `hawgsave.lua`: campaign save of Tankbuster Tuesday.
+  - `hawgsave.lua`: campaign save of Tankbuster Tuesday
+    (file `Saved Games\DCS\persistence\Tankbuster_Tuesday\tankbuster_save.txt`).
   - `4s_save.lua`: campaign save of the Small Scale Skirmish Series (4S): Black Sea Shanty and Mind the Gap
-    (files `Saved Games\DCS\4S_<mission>_<variant>.txt`; versions before the rename use `black_sea_shanty_<slot>.txt`).
+    (files `Saved Games\DCS\persistence\4S\4S_<mission>_<variant>.txt`; versions before the rename use `black_sea_shanty_<slot>.txt`).
   - **New mission** = put a new file into `blocks\` (or import it, see below) and start the tool.
     Blocks pushed to this repository reach all users with the next update check.
 - `settings.ini` (next to the exe), all keys optional:
   - `MissionScriptingPath=...` path to MissionScripting.lua (empty = detect automatically; also set by **Browse...**)
   - `CheckForUpdates=true|false` the switch in the title bar
+  - `SavedGamesPath=...` folder DCS writes to, if it is not `Saved Games\DCS` (for example a dedicated server; `dcs_variant.txt` is respected)
+  - `MissionsPath=...` folder with the missions, if it is not `Missions` in that folder
   - `UpdateManifestUrl=...`, `BlocksApiUrl=...` other update sources (for testing or a fork)
+- `presets\<mission>\*.txt`: your own campaign presets.
 - `blocks.state` (written by the tool): which block files came from GitHub and in which version.
   `remote.state` (written by the tool): the block files on GitHub at the last check.
   `shipped.state` (comes with the installer and the ZIP): the block versions shipped with a release.
@@ -139,7 +185,7 @@ DCS installation) and finds all marked blocks: a line `--<Name> begin ...` up to
 
 How the code is organised and how to change it: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-- `build.cmd` builds `MissionScriptingManager.exe` with the C# compiler of .NET Framework 4.x that ships with
+- `build.cmd` builds `MissionManager.exe` with the C# compiler of .NET Framework 4.x that ships with
   Windows, so nothing has to be installed.
 - `build.cmd setup` also packages a release into `dist\` with `tools\package.ps1`: standalone exe, portable ZIP,
   installer (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), `winget install JRSoftware.InnoSetup`;
@@ -154,7 +200,7 @@ How the code is organised and how to change it: [docs/DEVELOPMENT.md](docs/DEVEL
 
 ## Tests
 
-`tests\ui.cmd` checks the main window (labels, deleting) on a synthetic installation in `tests\work_ui`.
+`tests\ui.cmd` checks the main window (labels, deleting, moving savegames, campaigns, backups) on a synthetic installation in `tests\work_ui`.
 `tests\test.cmd` works on copies in `tests\work` only, never on the real DCS file:
 
 - Core: on/off/on with byte comparison, update of an older block version, LF + BOM file, missing anchor line,
@@ -163,6 +209,7 @@ How the code is organised and how to change it: [docs/DEVELOPMENT.md](docs/DEVEL
   It uses a synthetic MissionScripting.lua, so it runs anywhere (also in GitHub Actions). If `tests\fixtures`
   holds local copies of real files (`with_block.lua`, `original.lua`, `older_block.lua`, not in the repository),
   the same checks run on them too.
+- Campaigns: the rule for a possible front (also with random clicks), presets, finding missions, starting; backups with comments, restoring.
 - Updates: version compare, manifest parsing, SHA256 / git blob SHA, self-update rejects a wrong SHA and swaps the
   exe on a correct one, block update rules (new, update, unchanged, own block, locally changed, shipped blocks),
   local file detection, block download checks, settings and state files.

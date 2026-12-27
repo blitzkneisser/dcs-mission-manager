@@ -2,10 +2,12 @@
 rem Tests Core.cs and Updater.cs on copies in tests\work (the real DCS file is never written).
 rem Run 1 always: synthetic MissionScripting.lua (works on any machine and on GitHub Actions).
 rem Run 2 only if present: real reference files in tests\fixtures (local copies, not in the repo).
-setlocal
+setlocal enabledelayedexpansion
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 cd /d "%~dp0"
-"%CSC%" /nologo /codepage:65001 /out:work_CoreTest.exe /r:System.Web.Extensions.dll ..\src\Version.cs ..\src\Core.cs ..\src\Updater.cs CoreTest.cs || exit /b 1
+set "RES="
+for %%f in (..\campaigns\*) do set "RES=!RES! /resource:%%f,%%~nxf"
+"%CSC%" /nologo /codepage:65001 /out:work_CoreTest.exe %RES% /r:System.Web.Extensions.dll /r:System.IO.Compression.dll ..\src\Version.cs ..\src\Core.cs ..\src\Savegames.cs ..\src\Backups.cs ..\src\Campaigns.cs ..\src\Updater.cs CoreTest.cs || exit /b 1
 "%~dp0work_CoreTest.exe" ..\blocks work
 set RC=%errorlevel%
 if exist fixtures\with_block.lua if exist fixtures\original.lua (

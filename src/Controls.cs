@@ -1,11 +1,12 @@
 // Self-drawn controls for the dark, rounded look (plain WinForms + GDI+, builds with csc of .NET 4.x).
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     static class Theme
     {
@@ -89,6 +90,9 @@ namespace MissionScriptingManager
     class RoundButton : Control
     {
         public bool Primary;
+        bool chosen; Color dot = Color.Empty;
+        public bool Chosen { get { return chosen; } set { chosen = value; Invalidate(); } }   // one of several choices is active: orange frame
+        public Color Dot { get { return dot; } set { dot = value; Invalidate(); } }           // coloured point before the text
         bool hover, down;
         public RoundButton(string text, bool primary)
         {
@@ -120,14 +124,16 @@ namespace MissionScriptingManager
             else
             {
                 fill = !Enabled ? Theme.Panel : down ? Theme.OrangeDim : hover ? Theme.CardHover : Theme.Card;
-                edge = hover && Enabled ? Theme.Orange : Theme.Border; fg = Enabled ? Theme.Text : Theme.Dim;
+                edge = (hover || chosen) && Enabled ? Theme.Orange : Theme.Border; if (chosen && Enabled && !down) fill = Theme.CardHover; fg = Enabled ? Theme.Text : Theme.Dim;
             }
             using (GraphicsPath p = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Height / 2f - 2))
             {
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
                 using (Pen pen = new Pen(edge, Focused && ShowFocusCues ? 2f : 1f)) g.DrawPath(pen, p);
             }
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            Rectangle room = ClientRectangle;
+            if (dot != Color.Empty) { using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, 12, Height / 2f - 5, 10, 10); room = new Rectangle(20, 0, Width - 24, Height); }
+            TextRenderer.DrawText(g, Text, Font, room, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
     }
 
@@ -227,6 +233,155 @@ namespace MissionScriptingManager
                 TextRenderer.DrawText(g, Desc, small, new Rectangle(tx, 32, tw, 18), Enabled && !locked ? Theme.Text : Theme.Dim, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 TextRenderer.DrawText(g, Note, small, new Rectangle(tx, 51, tw, 18), NoteColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
+        }
+    }
+
+    // One choice (preset, campaign, backup): rounded card with title, wrapped text and an optional status line; orange frame and dot when picked.
+    class PickCard : Control
+    {
+        public string Title = "", Desc = "", Note = "";
+        bool selected, hover;
+        public event EventHandler Picked;
+
+        public PickCard()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand; Font = new Font("Segoe UI Semibold", 10f);
+        }
+        public bool Selected { get { return selected; } set { selected = value; TabStop = value; Invalidate(); } }
+
+        void Pick() { if (Enabled && Picked != null) Picked(this, EventArgs.Empty); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { Focus(); Pick(); } }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space) Pick();
+            else if (e.KeyCode == Keys.Down || e.KeyCode == Keys.Up)      // next card of the same group
+            {
+                int i = Parent.Controls.IndexOf(this) + (e.KeyCode == Keys.Down ? 1 : -1);
+                PickCard c = i >= 0 && i < Parent.Controls.Count ? Parent.Controls[i] as PickCard : null;
+                if (c != null) { c.Focus(); c.Pick(); }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Panel);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath p = Theme.Round(new RectangleF(1, 1, Width - 3, Height - 3), 10))
+            {
+                using (SolidBrush b = new SolidBrush(hover ? Theme.CardHover : Theme.Card)) g.FillPath(b, p);
+                using (Pen pen = new Pen(selected ? Theme.Orange : Theme.Border, selected ? 1.6f : 1f)) g.DrawPath(pen, p);
+            }
+            RectangleF ring = new RectangleF(Width - 32, 12, 16, 16);
+            using (SolidBrush b = new SolidBrush(selected ? Theme.Orange : Theme.Field)) g.FillEllipse(b, ring);
+            using (Pen pen = new Pen(selected ? Theme.Orange : Theme.Border)) g.DrawEllipse(pen, ring);
+            if (selected) using (SolidBrush b = new SolidBrush(Theme.Ink)) g.FillEllipse(b, ring.X + 5, ring.Y + 5, 6, 6);
+            g.SmoothingMode = SmoothingMode.None;
+            int tw = Width - 32, noteH = Note.Length > 0 ? 20 : 0;
+            TextRenderer.DrawText(g, Title, Font, new Rectangle(14, 9, tw - 24, 22), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using (Font small = new Font("Segoe UI", 8.5f))
+            {
+                TextRenderer.DrawText(g, Desc, small, new Rectangle(14, 32, tw, Height - 40 - noteH), Theme.Text, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                if (noteH > 0) TextRenderer.DrawText(g, Note, small, new Rectangle(14, Height - 27, tw, 18), Theme.Dim, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
+
+    // Scrolling list of cards: cards are as wide as the list, also when the scroll bar appears.
+    class CardList : FlowLayoutPanel
+    {
+        public CardList() { Dock = DockStyle.Fill; FlowDirection = FlowDirection.TopDown; WrapContents = false; AutoScroll = true; BackColor = Theme.Panel; }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.DarkScrollbars(this); }
+        protected override void OnResize(EventArgs e) { Fit(); base.OnResize(e); }
+        public void Fit()
+        {
+            int high = 0; foreach (Control c in Controls) high += c.Height + c.Margin.Vertical;
+            int w = Width - 2 - (high > Height ? SystemInformation.VerticalScrollBarWidth : 0);
+            foreach (Control c in Controls) c.Width = Math.Max(120, w);
+        }
+    }
+
+    // Tabs below the title bar; the picked one is orange and underlined.
+    class TabStrip : Control
+    {
+        public readonly List<string> Names = new List<string>();
+        int picked, hover = -1;
+        public event EventHandler Changed;
+        public TabStrip()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+            Font = new Font("Segoe UI Semibold", 10.5f); BackColor = Theme.Back;
+        }
+        public string Picked { get { return picked < Names.Count ? Names[picked] : ""; } }
+        public void Pick(string name)
+        {
+            int i = Names.IndexOf(name); if (i < 0) return;
+            picked = i; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty);
+        }
+        // shows other tabs; the picked one stays when it is still there
+        public void Set(params string[] names)
+        {
+            string now = Picked; Names.Clear(); Names.AddRange(names); picked = Math.Max(0, Names.IndexOf(now)); Invalidate();
+        }
+        Rectangle Tab(int i)
+        {
+            int x = 0; for (int k = 0; k < i; k++) x += Wide(k);
+            return new Rectangle(x, 0, Wide(i), Height);
+        }
+        int Wide(int i) { return TextRenderer.MeasureText(Names[i], Font).Width + 28; }
+        int At(Point p) { for (int i = 0; i < Names.Count; i++) if (Tab(i).Contains(p)) return i; return -1; }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = At(e.Location); if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); int i = At(e.Location); if (i >= 0 && i != picked) Pick(Names[i]); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e); int i = picked + (e.KeyCode == Keys.Right ? 1 : e.KeyCode == Keys.Left ? -1 : 0);
+            if (i != picked && i >= 0 && i < Names.Count) Pick(Names[i]);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; g.Clear(BackColor);
+            using (Pen line = new Pen(Theme.Border)) g.DrawLine(line, 0, Height - 1, Width, Height - 1);
+            for (int i = 0; i < Names.Count; i++)
+            {
+                Rectangle t = Tab(i);
+                TextRenderer.DrawText(g, Names[i], Font, t, i == picked ? Theme.Orange : i == hover ? Theme.Text : Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                if (i == picked) using (SolidBrush b = new SolidBrush(Theme.Orange)) g.FillRectangle(b, t.X + 8, Height - 3, t.Width - 16, 3);
+            }
+        }
+    }
+
+    // Status line at the bottom of a tab: a message and, if something can be done about it, a button.
+    class StatusLine : RoundPanel
+    {
+        readonly Label text = new Label();
+        public readonly RoundButton Button = new RoundButton("", true);
+        Action action;
+        public StatusLine()
+        {
+            text.TextAlign = ContentAlignment.MiddleLeft; text.BackColor = Theme.Panel; text.UseMnemonic = false; text.Font = new Font("Segoe UI", 9.5f);
+            Button.Font = new Font("Segoe UI", 9f, FontStyle.Bold); Button.BackColor = Theme.Panel; Button.Visible = false;
+            Button.Click += delegate { if (action != null) action(); };
+            Controls.Add(Button); Controls.Add(text);
+        }
+        public string Message { get { return text.Text; } }
+        public void Show(string message, Color color) { Show(message, color, null, null); }
+        public void Show(string message, Color color, string button, Action click)
+        {
+            text.Text = message; text.ForeColor = color; action = click; Button.Visible = button != null; Button.Text = button ?? "";
+            Edge = button != null ? Theme.Orange : color == Theme.Bad || color == Theme.Orange ? color : Theme.Border; PerformLayout(); Invalidate(); Button.Invalidate();
+        }
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e); if (text == null) return;
+            Button.SetBounds(Width - 124, (Height - 30) / 2, 112, 30);
+            text.SetBounds(16, 5, Width - 32 - (Button.Text != "" ? 116 : 0), Height - 10);
         }
     }
 
@@ -337,7 +492,7 @@ namespace MissionScriptingManager
             int x = 18;
             if (ico != null) using (Icon i = new Icon(ico, 40, 40)) { g.DrawIcon(i, new Rectangle(20, 16, 40, 40)); x = 70; }
             using (Font f = new Font("Segoe UI Semibold", 15f))
-                TextRenderer.DrawText(g, "MISSION SCRIPTING MANAGER", f, new Point(x - 2, 12), Theme.Orange);
+                TextRenderer.DrawText(g, "MISSION MANAGER", f, new Point(x - 2, 12), Theme.Orange);
             using (Font f = new Font("Segoe UI", 9f))
                 TextRenderer.DrawText(g, Sub, f, new Point(x, 42), Theme.Dim);
             using (SolidBrush b = new SolidBrush(Theme.Orange)) g.FillRectangle(b, 0, Height - 2, Width, 2);

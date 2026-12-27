@@ -1,5 +1,5 @@
-// UI test: opens the real main window on a synthetic installation in tests\work_ui, works through the local-file and
-// delete functions and saves screenshots there. Offline: the "GitHub" block list is a local JSON file (BlocksApiUrl).
+// UI test: opens the real main window on a synthetic installation in tests\work_ui, works through the local-file,
+// delete, savegame and campaign functions and saves screenshots there. Offline: the "GitHub" block list is a local JSON file (BlocksApiUrl).
 // Private members of MainForm are reached by reflection: after renaming one, adjust the names used here.
 // Message boxes are answered by a background thread (Watch) and collected in "dialogs". DCS must not be running.
 using System;
@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using MissionScriptingManager;
+using MissionManager;
 
 static class UiTest
 {
@@ -79,7 +79,7 @@ static class UiTest
                 string text = ""; IntPtr s = IntPtr.Zero;
                 while ((s = FindWindowEx(h, s, "Static", null)) != IntPtr.Zero) { StringBuilder sb = new StringBuilder(2000); GetWindowText(s, sb, 2000); text += sb; }
                 lock (dialogs) dialogs.Add(text);
-                PostMessage(h, 0x111, (IntPtr)(text.StartsWith("Delete ") ? answer : Ok), IntPtr.Zero);   // WM_COMMAND
+                PostMessage(h, 0x111, (IntPtr)(text.StartsWith("Delete ") || text.StartsWith("Move ") || text.StartsWith("Restore ") || text.StartsWith("Replace ") ? answer : Ok), IntPtr.Zero);   // WM_COMMAND
                 Thread.Sleep(300);
             }
         }
@@ -87,8 +87,75 @@ static class UiTest
 
     static bool Asked(string part) { lock (dialogs) return dialogs.Exists(d => d.Contains(part)); }
 
+    static readonly string saved = Path.Combine(dir, "saved");
+    static string Status { get { return ((StatusLine)Field("status")).Message; } }
+
+    // an installed block with a newer version in blocks\ and a savegame at the old place: offer, No, Yes
+    static void Saves()
+    {
+        string file = Path.Combine(blocksDir, "kept.lua"), save = Path.Combine(saved, "kept_1.txt"), moved = Path.Combine(saved, "persistence", "Kept", "kept_1.txt");
+        Switch("kept.lua", true); Call("DoApply"); Pump(200);
+        File.WriteAllText(save, "campaign");
+        File.WriteAllText(file, "--Kept begin (test block)\r\n-- saves: kept_*.txt -> persistence/Kept\r\n--Kept end\r\n");
+        Call("LoadAll"); Pump(100); Call("ShowTab", "Persistence"); Shot("savegames.png");
+        Control button = ((StatusLine)Field("status")).Button, text = null; foreach (Control c in button.Parent.Controls) if (c is Label) text = c;
+        Check("savegames: offered", Status.Contains("old folder: Kept (1)") && button.Visible && button.Text == "Move...");
+        Check("savegames: offer is readable", TextRenderer.MeasureText(text.Text, text.Font, new Size(text.Width, 0), TextFormatFlags.WordBreak).Height <= text.Height);
+        Switch("kept.lua", false); Call("UpdateInfo"); Check("savegames: an own switch change comes first", Status.StartsWith("Unsaved")); Switch("kept.lua", true); Call("UpdateInfo");
+        answer = No; Call("MoveSaves"); Pump(200);
+        Check("savegames: No = nothing moved, offer stays", Asked("older version of Kept") && File.Exists(save) && !File.Exists(moved) && button.Visible);
+        answer = Yes; Call("MoveSaves"); Pump(200);
+        Check("savegames: Yes = moved, block updated", !File.Exists(save) && File.Exists(moved) && File.ReadAllText(target).Contains("persistence/Kept") && Status.StartsWith("1 savegame was moved"));
+        Shot("savegames_moved.png");
+    }
+
+    // ---- tabs Campaigns and Savegames
+
+    static object Of(object page, string name) { return page.GetType().GetField(name, Hidden).GetValue(page); }
+    static void Do(object page, string method, params object[] args) { page.GetType().GetMethod(method, Hidden | BindingFlags.Public).Invoke(page, args); Pump(150); }
+    static string Says(object page) { return ((StatusLine)Of(page, "status")).Message; }
+    static bool Enabled(object page, string button) { return ((Control)Of(page, button)).Enabled; }
+    static Situation OnMap(object page) { object step = Of(page, "step"); return (Situation)step.GetType().GetField("Now").GetValue(step); }
+
+    static void Campaigns()
+    {
+        TabStrip tabs = (TabStrip)Field("tabs"); object page = Field("campaignPage"), saves = Field("savegamePage");
+        string block = Path.Combine(blocksDir, "4s.lua"), home = Path.Combine(saved, "persistence", "4S"), save = Path.Combine(home, "4S_Black_Sea_Shanty_mp.txt"), missions = Path.Combine(saved, "Missions");
+        Check("tabs: no Campaigns without a 4S mission", tabs.Names.Count == 2 && !tabs.Names.Contains("Campaigns"));
+        Directory.CreateDirectory(missions); File.WriteAllText(Path.Combine(missions, "4S_Black_Sea_Shanty_mp.miz"), "mission");
+        File.WriteAllText(block, "--4S_save begin (test block)\r\n-- saves: 4S_*.txt -> persistence/4S\r\n--4S_save end\r\n");
+        Call("LoadAll"); Call("ShowTab", "Campaigns"); Pump(200);
+        Check("campaigns: tab appears with the mission", tabs.Picked == "Campaigns" && ((Control)page).Visible && ((List<Campaign>)Of(page, "campaigns")).Count == 1);
+        Check("campaigns: no start without the block, way to the tab Persistence", Says(page).Contains("4S_save is not in") && !Enabled(page, "startBtn"));
+        Switch("4s.lua", true); Call("DoApply"); Pump(300);
+        Check("campaigns: balanced start is loaded and ready", OnMap(page).Title == "Balanced" && Enabled(page, "startBtn") && !Enabled(page, "deleteBtn") && !Enabled(page, "undoBtn")); Shot("campaigns.png");
+        Do(page, "GivePlace", "Gali"); Check("campaigns: click gives the place to NATO", OnMap(page).Owner["Gali"] == "blue" && Enabled(page, "undoBtn"));
+        Do(page, "GivePlace", "Gagra"); Check("campaigns: impossible click changes nothing and says why", OnMap(page).Owner["Gagra"] == "red" && Says(page).Contains("no connection to Kutaisi"));
+        Do(page, "Undo"); Check("campaigns: undo", OnMap(page).Owner["Gali"] == "neutral" && !Enabled(page, "undoBtn"));
+        Do(page, "ClearMap"); Check("campaigns: clear leaves the home bases", OnMap(page).Count("neutral") == OnMap(page).Owner.Count - 2);
+        Do(page, "GivePlace", "Zugdidi"); InputDialog.Ask = delegate { return "My start"; }; Do(page, "SavePreset"); Shot("preset.png");
+        Check("campaigns: own preset saved, chosen, can be deleted", ((List<Preset>)Of(page, "presets")).Count == 4 && OnMap(page).Title == "My start" && Enabled(page, "deleteBtn"));
+        InputDialog.Ask = delegate { return "Balanced"; }; Do(page, "SavePreset"); Check("campaigns: name of a fixed preset refused", Says(page).Contains("fixed preset"));
+        Do(page, "StartClicked"); Check("campaigns: started", File.Exists(save) && File.ReadAllText(save).Contains("start=My start") && !Enabled(page, "startBtn"));
+        Do(page, "PickPreset", ((List<Preset>)Of(page, "presets"))[0]); Do(page, "StartClicked");
+        Check("campaigns: a running campaign needs a second click", Says(page).StartsWith("Replace the running") && File.ReadAllText(save).Contains("start=My start"));
+        Do(page, "StartClicked"); Check("campaigns: replaced", File.ReadAllText(save).Contains("start=NATO advantage"));
+        Do(page, "PickPreset", ((List<Preset>)Of(page, "presets"))[3]); answer = No; Do(page, "DeletePreset"); bool kept = ((List<Preset>)Of(page, "presets")).Count == 4; answer = Yes; Do(page, "DeletePreset");
+        Check("campaigns: preset deleted only after Yes", kept && ((List<Preset>)Of(page, "presets")).Count == 3);
+
+        Call("ShowTab", "Savegames"); saves.GetType().GetField("slot", Hidden).SetValue(saves, new SaveSlot(home, "4S_Black_Sea_Shanty_mp")); Do(saves, "Reload");
+        List<Backup> l = (List<Backup>)Of(saves, "backups"); Check("savegames: the replaced campaign is listed with its comment", l.Count == 1 && l[0].Comment.Contains("NATO advantage"));
+        InputDialog.Ask = delegate { return "before the flight"; }; Do(saves, "StoreSlot"); l = (List<Backup>)Of(saves, "backups"); Check("savegames: backup with a comment", l.Count == 2 && l.Exists(b => b.Comment == "before the flight"));
+        InputDialog.Ask = delegate { return null; }; Do(saves, "StoreSlot"); Check("savegames: cancel = no backup", ((List<Backup>)Of(saves, "backups")).Count == 2);
+        saves.GetType().GetField("backup", Hidden).SetValue(saves, l.Find(b => b.Comment.Contains("NATO advantage"))); answer = No; Do(saves, "RestoreBackup"); Check("savegames: No = not restored", File.ReadAllText(save).Contains("start=NATO advantage"));
+        answer = Yes; Do(saves, "RestoreBackup"); Check("savegames: Yes = restored, the state before is kept", File.ReadAllText(save).Contains("start=My start") && ((List<Backup>)Of(saves, "backups")).Count == 3); Shot("backups.png");
+        Size full = form.Size; form.Size = form.MinimumSize; Pump(200); Shot("backups_small.png"); Call("ShowTab", "Campaigns"); Pump(200); Shot("campaigns_small.png");
+        Check("small window: no horizontal scroll bar", !((ScrollableControl)Of(page, "list")).HorizontalScroll.Visible); form.Size = full; Call("ShowTab", "Persistence"); Pump(200);
+    }
+
     static void Setup()
     {
+        Directory.CreateDirectory(saved);
         Directory.CreateDirectory(blocksDir);
         foreach (string n in new[] { "Kept", "Gone", "Own" })
             File.WriteAllText(Path.Combine(blocksDir, n.ToLowerInvariant() + ".lua"), "--" + n + " begin (test block)\r\nlocal x = 1\r\n--" + n + " end\r\n");
@@ -98,8 +165,8 @@ static class UiTest
         string listing = Path.Combine(dir, "listing.json");
         File.WriteAllText(listing, "[{\"name\":\"kept.lua\",\"type\":\"file\",\"sha\":\"" + sha + "\",\"download_url\":\"" + new Uri(keptPath).AbsoluteUri + "\"}]");
         File.WriteAllLines(Path.Combine(dir, "blocks.state"), new[] { "kept.lua=" + sha, "gone.lua=" + sha });
-        File.WriteAllLines(Path.Combine(dir, "settings.ini"), new[] { "[MissionScriptingManager]", "MissionScriptingPath=" + target,
-            "CheckForUpdates=false", "BlocksApiUrl=" + new Uri(listing).AbsoluteUri });
+        File.WriteAllLines(Path.Combine(dir, "settings.ini"), new[] { "[MissionManager]", "MissionScriptingPath=" + target,
+            "CheckForUpdates=false", "SavedGamesPath=" + saved, "BlocksApiUrl=" + new Uri(listing).AbsoluteUri });
     }
 
     // The Support button opens the window; its two buttons lead to the right pages (no browser is started here); Esc closes it.
@@ -164,6 +231,8 @@ static class UiTest
         Sync();
         Check("next check does not bring them back", ((IList)Field("cardList")).Count == 1);
         Shot("after_delete.png");
+        Saves();
+        Campaigns();
 
         Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         foreach (string d in dialogs) if (fails > 0) Console.WriteLine("      dialog: " + d.Replace("\n", " | "));

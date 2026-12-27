@@ -11,7 +11,7 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file path="MissionScriptingManager.exe" product-name="MissionScripting Manager" product-version="${version}">
+    <pe-file path="MissionManager.exe" product-name="MissionManager" product-version="${version}">
       <authenticode-sign/>
     </pe-file>
   </zip-file>

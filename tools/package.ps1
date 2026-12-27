@@ -1,7 +1,7 @@
 # Packages a release into dist\ (run after build.cmd; used by "build.cmd setup" and by the GitHub Actions workflow):
-#   MissionScriptingManager.exe                   standalone exe
-#   MissionScriptingManager-<ver>-portable.zip    exe + blocks + README in one folder
-#   MissionScriptingManager-Setup-<ver>.exe       Inno Setup installer (skipped with -NoSetup)
+#   MissionManager.exe                   standalone exe
+#   MissionManager-<ver>-portable.zip    exe + blocks + README in one folder
+#   MissionManager-Setup-<ver>.exe       Inno Setup installer (skipped with -NoSetup)
 #   manifest.json                                 version, SHA256 of the downloads, block list (read by the app's update check)
 # -UpdateHashes only rewrites the SHA256 values in an existing dist\manifest.json (after files in dist\ were replaced
 # by signed copies, see .github\workflows\release.yml).
@@ -9,13 +9,13 @@ param([switch]$NoSetup, [switch]$UpdateHashes, [string]$Iscc = "")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
-$repo = "blitzkneisser/dcs-missionscripting-manager"
+$repo = "blitzkneisser/dcs-mission-manager"
 
 $m = Select-String -Path "src\Version.cs" -Pattern 'const string Version = "([^"]+)"'
 if (-not $m) { throw "Version not found in src\Version.cs" }
 $ver = $m.Matches[0].Groups[1].Value
 $tag = "v$ver"
-if (-not (Test-Path "MissionScriptingManager.exe")) { throw "MissionScriptingManager.exe missing, run build.cmd first" }
+if (-not (Test-Path "MissionManager.exe")) { throw "MissionManager.exe missing, run build.cmd first" }
 
 if ($UpdateHashes) {
     $mf = Join-Path $root "dist\manifest.json"
@@ -38,7 +38,7 @@ function Get-GitBlobSha([byte[]]$data) {
 
 $dist = Join-Path $root "dist"
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
-$stage = Join-Path $dist "stage\MissionScriptingManager"
+$stage = Join-Path $dist "stage\MissionManager"
 New-Item -ItemType Directory -Force (Join-Path $stage "blocks") | Out-Null
 
 # shipped.state: every version each block ever had in the repo, so the app can tell an untouched shipped
@@ -60,19 +60,19 @@ foreach ($f in Get-ChildItem "blocks\*.lua" | Sort-Object Name) {
     Copy-Item $f.FullName (Join-Path $stage "blocks")
 }
 [IO.File]::WriteAllLines((Join-Path $stage "shipped.state"), [string[]]$lines)
-Copy-Item "MissionScriptingManager.exe", "README.md", "LICENSE" $stage
+Copy-Item "MissionManager.exe", "README.md", "LICENSE" $stage
 
 # standalone exe and portable zip
-Copy-Item "MissionScriptingManager.exe" $dist
-$zip = Join-Path $dist "MissionScriptingManager-$ver-portable.zip"
-Compress-Archive -Path (Join-Path $dist "stage\MissionScriptingManager") -DestinationPath $zip
+Copy-Item "MissionManager.exe" $dist
+$zip = Join-Path $dist "MissionManager-$ver-portable.zip"
+Compress-Archive -Path (Join-Path $dist "stage\MissionManager") -DestinationPath $zip
 
 $base = "https://github.com/$repo/releases/download/$tag"
 $manifest = [ordered]@{
     version = $ver
     tag     = $tag
-    exe     = [ordered]@{ url = "$base/MissionScriptingManager.exe"; sha256 = (Get-Sha256 "$dist\MissionScriptingManager.exe") }
-    zip     = [ordered]@{ url = "$base/MissionScriptingManager-$ver-portable.zip"; sha256 = (Get-Sha256 $zip) }
+    exe     = [ordered]@{ url = "$base/MissionManager.exe"; sha256 = (Get-Sha256 "$dist\MissionManager.exe") }
+    zip     = [ordered]@{ url = "$base/MissionManager-$ver-portable.zip"; sha256 = (Get-Sha256 $zip) }
 }
 
 if (-not $NoSetup) {
@@ -82,10 +82,10 @@ if (-not $NoSetup) {
         }
     }
     if (-not $Iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup), or use -NoSetup" }
-    & $Iscc /Q "/DMyAppVersion=$ver" "/DStageDir=$stage" "installer\MissionScriptingManager.iss"
+    & $Iscc /Q "/DMyAppVersion=$ver" "/DStageDir=$stage" "installer\MissionManager.iss"
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
-    $setup = "$dist\MissionScriptingManager-Setup-$ver.exe"
-    $manifest.setup = [ordered]@{ url = "$base/MissionScriptingManager-Setup-$ver.exe"; sha256 = (Get-Sha256 $setup) }
+    $setup = "$dist\MissionManager-Setup-$ver.exe"
+    $manifest.setup = [ordered]@{ url = "$base/MissionManager-Setup-$ver.exe"; sha256 = (Get-Sha256 $setup) }
 }
 $manifest.blocks = $blocks
 [IO.File]::WriteAllText("$dist\manifest.json", ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))

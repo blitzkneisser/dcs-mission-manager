@@ -1,4 +1,5 @@
-// MissionScriptingManager: one card per block file in blocks\, "Apply" writes MissionScripting.lua.
+// Main window of the MissionManager: title bar, tabs, updates, and the tab "Persistence" (one card per block file in blocks\, "Apply" writes
+// MissionScripting.lua). The tabs "Campaigns" and "Savegames" are in CampaignPage.cs and SavegamePage.cs.
 // Borderless window with 16 px rounded corners, own title bar and resize border.
 // The look comes from Controls.cs, the file logic from Core.cs, the import dialog from ImportDialog.cs.
 using System;
@@ -9,7 +10,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     public class MainForm : Form
     {
@@ -27,27 +28,36 @@ namespace MissionScriptingManager
         string loadedPath = "";          // the MissionScripting.lua the cards were read from
         Manifest appUpdate;              // newer app version found, or null
         string notice;                   // result of the last block update, shown in the status line
-        bool syncing, restarting;
+        bool syncing, restarting, shown;
 
         Header header = new Header();
         TextBox pathBox = new TextBox();
         FlowLayoutPanel cards = new FlowLayoutPanel();
         TextBox preview = new TextBox();
         Label stateLabel = new Label();
-        Label info = new Label();
-        RoundButton importLink = new RoundButton("Import now", true);   // action button of the status line
-        Action statusAction;
-        RoundPanel statusPanel = new RoundPanel();
+        StatusLine status = new StatusLine();
         RoundButton applyBtn = new RoundButton("Apply", true);
         List<Block> blocks = new List<Block>();
         List<BlockState> states = new List<BlockState>();
         List<MissionCard> cardList = new List<MissionCard>();
         List<string> errors = new List<string>();
+        List<OldSaves> oldSaves = new List<OldSaves>();   // savegames at the place an older block version used
         int orphans;    // marked blocks in MissionScripting.lua without a file in blocks\
         int selected = -1;
         bool fileOk;
 
-        static Label MakeLabel(string t, Color c, bool bold)
+        // tabs; Campaigns only when a 4S mission is installed or has a savegame
+        const int Head = 74, Tabs = 40;
+        readonly TabStrip tabs = new TabStrip();
+        readonly Panel persistencePage = new Panel();
+        readonly CampaignPage campaignPage; readonly SavegamePage savegamePage;
+        readonly Timer watch = new Timer();
+        internal bool DcsRunning { get; private set; }
+        internal IList<Block> Blocks { get { return blocks; } }
+        internal string PresetsDir { get { return Path.Combine(baseDir, "presets"); } }
+        internal string MissionsDir { get { string p = settings.Get("MissionsPath", ""); return p.Length > 0 ? p : Path.Combine(SavedDir, "Missions"); } }
+
+        internal static Label MakeLabel(string t, Color c, bool bold)
         {
             Label l = new Label(); l.Text = t; l.AutoSize = true; l.ForeColor = c; l.BackColor = Color.Transparent;
             l.Font = bold ? new Font("Segoe UI Semibold", 9f) : new Font("Segoe UI", 9f);
@@ -56,11 +66,12 @@ namespace MissionScriptingManager
 
         public MainForm()
         {
-            Text = "MissionScripting Manager";
+            Text = "MissionManager";
             FormBorderStyle = FormBorderStyle.None;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(860, 610);
-            MinimumSize = new Size(700, 480);
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            ClientSize = new Size(Math.Min(1080, area.Width), Math.Min(840, area.Height));
+            MinimumSize = new Size(880, 640);
             Font = new Font("Segoe UI", 9.5f);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Back; ForeColor = Theme.Text;
@@ -72,7 +83,7 @@ namespace MissionScriptingManager
             Log.FilePath = Path.Combine(baseDir, "update.log");
 
             // title bar
-            header.Sub = "v" + AppInfo.Version + "  ·  Add or remove mission persistence blocks in DCS World\\Scripts\\MissionScripting.lua";
+            header.Sub = "v" + AppInfo.Version + "  ·  Campaigns, savegames and persistence for DCS World";
             header.Size = new Size(ClientSize.Width - 2, 74); header.Dock = DockStyle.Top; header.Radius = CornerRadius;
             CaptionButton minBtn = new CaptionButton(false), closeBtn = new CaptionButton(true);
             closeBtn.Location = new Point(header.Width - 46, 10); minBtn.Location = new Point(header.Width - 82, 10);
@@ -90,23 +101,26 @@ namespace MissionScriptingManager
             minBtn.Click += delegate { WindowState = FormWindowState.Minimized; };
             closeBtn.Click += delegate { Close(); };
 
+            // tab "Persistence": laid out for this size, the anchors do the rest
+            Panel page = persistencePage; page.Size = new Size(848, 506); page.BackColor = Theme.Back;
+
             // path row
-            Label l1 = MakeLabel("MISSIONSCRIPTING.LUA", Theme.Orange, true); l1.Location = new Point(20, 92);
+            Label l1 = MakeLabel("MISSIONSCRIPTING.LUA", Theme.Orange, true); l1.Location = new Point(14, 14);
             RoundPanel pathPanel = new RoundPanel(); pathPanel.Fill = Theme.Field; pathPanel.Radius = 18;
-            pathPanel.Bounds = new Rectangle(20, 114, 466, 38); pathPanel.Padding = new Padding(14, 10, 14, 6);
+            pathPanel.Bounds = new Rectangle(14, 36, 466, 38); pathPanel.Padding = new Padding(14, 10, 14, 6);
             pathPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             pathBox.BorderStyle = BorderStyle.None; pathBox.BackColor = Theme.Field; pathBox.ForeColor = Theme.Text; pathBox.Dock = DockStyle.Fill;
             pathPanel.Controls.Add(pathBox);
-            RoundButton browse = new RoundButton("Browse...", false); browse.Bounds = new Rectangle(496, 114, 104, 38); browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            RoundButton reload = new RoundButton("Reload", false); reload.Bounds = new Rectangle(608, 114, 96, 38); reload.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            RoundButton import = new RoundButton("Import blocks...", false); import.Bounds = new Rectangle(712, 114, 128, 38); import.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            RoundButton browse = new RoundButton("Browse...", false); browse.Bounds = new Rectangle(490, 36, 104, 38); browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            RoundButton reload = new RoundButton("Reload", false); reload.Bounds = new Rectangle(602, 36, 96, 38); reload.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            RoundButton import = new RoundButton("Import blocks...", false); import.Bounds = new Rectangle(706, 36, 128, 38); import.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
             // mission cards
-            Label l2 = MakeLabel("MISSIONS", Theme.Orange, true); l2.Location = new Point(20, 170);
-            Label l2b = MakeLabel("on = in the file", Theme.Dim, false); l2b.Location = new Point(96, 170);
-            latestBtn.Bounds = new Rectangle(204, 164, 136, 26); latestBtn.Font = new Font("Segoe UI", 8.5f);
+            Label l2 = MakeLabel("MISSIONS", Theme.Orange, true); l2.Location = new Point(14, 92);
+            Label l2b = MakeLabel("on = in the file", Theme.Dim, false); l2b.Location = new Point(90, 92);
+            latestBtn.Bounds = new Rectangle(198, 86, 136, 26); latestBtn.Font = new Font("Segoe UI", 8.5f);
             latestBtn.Click += delegate { StartBlockSync(true); };
-            RoundPanel listPanel = new RoundPanel(); listPanel.Bounds = new Rectangle(20, 192, 320, 310);
+            RoundPanel listPanel = new RoundPanel(); listPanel.Bounds = new Rectangle(14, 114, 320, 310);
             listPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left; listPanel.Padding = new Padding(8);
             cards.Dock = DockStyle.Fill; cards.FlowDirection = FlowDirection.TopDown; cards.WrapContents = false; cards.AutoScroll = true;
             cards.BackColor = Theme.Panel;
@@ -114,12 +128,12 @@ namespace MissionScriptingManager
             listPanel.Controls.Add(cards);
 
             // preview
-            stateLabel.AutoSize = false; stateLabel.Bounds = new Rectangle(356, 170, 376, 20); stateLabel.AutoEllipsis = true; stateLabel.ForeColor = Theme.Dim;
+            stateLabel.AutoSize = false; stateLabel.Bounds = new Rectangle(350, 92, 376, 20); stateLabel.AutoEllipsis = true; stateLabel.ForeColor = Theme.Dim;
             stateLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; stateLabel.Font = new Font("Segoe UI Semibold", 9f);
-            deleteBtn.Bounds = new Rectangle(740, 164, 100, 26); deleteBtn.Font = new Font("Segoe UI", 8.5f);
+            deleteBtn.Bounds = new Rectangle(734, 86, 100, 26); deleteBtn.Font = new Font("Segoe UI", 8.5f);
             deleteBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             deleteBtn.Click += delegate { DeleteSelected(); };
-            RoundPanel prevPanel = new RoundPanel(); prevPanel.Fill = Theme.Field; prevPanel.Bounds = new Rectangle(356, 192, 484, 310);
+            RoundPanel prevPanel = new RoundPanel(); prevPanel.Fill = Theme.Field; prevPanel.Bounds = new Rectangle(350, 114, 484, 310);
             prevPanel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; prevPanel.Padding = new Padding(12, 10, 6, 8);
             preview.Multiline = true; preview.ReadOnly = true; preview.ScrollBars = ScrollBars.Vertical; preview.WordWrap = true;
             preview.Font = new Font("Consolas", 9.5f); preview.BorderStyle = BorderStyle.None; preview.Dock = DockStyle.Fill;
@@ -127,18 +141,27 @@ namespace MissionScriptingManager
             prevPanel.Controls.Add(preview);
 
             // status + buttons
-            statusPanel.Bounds = new Rectangle(20, 518, 576, 52); statusPanel.Padding = new Padding(16, 6, 16, 6);
-            statusPanel.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            info.Dock = DockStyle.Fill; info.TextAlign = ContentAlignment.MiddleLeft; info.BackColor = Theme.Panel;
-            importLink.Size = new Size(110, 30); importLink.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            importLink.Location = new Point(statusPanel.Width - 110 - 12, 11); importLink.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            importLink.BackColor = Theme.Panel; importLink.Visible = false;
-            info.Dock = DockStyle.None; info.Bounds = new Rectangle(16, 6, statusPanel.Width - 32, 40); info.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            statusPanel.Controls.Add(importLink); statusPanel.Controls.Add(info);
-            applyBtn.Bounds = new Rectangle(610, 524, 120, 40); applyBtn.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            RoundButton quit = new RoundButton("Exit", false); quit.Bounds = new Rectangle(740, 524, 100, 40); quit.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            status.Bounds = new Rectangle(14, 440, 576, 52); status.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            applyBtn.Bounds = new Rectangle(604, 446, 120, 40); applyBtn.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            RoundButton quit = new RoundButton("Exit", false); quit.Bounds = new Rectangle(734, 446, 100, 40); quit.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
 
-            Controls.AddRange(new Control[] { l1, pathPanel, browse, reload, import, l2, l2b, latestBtn, listPanel, stateLabel, deleteBtn, prevPanel, statusPanel, applyBtn, quit, header });
+            page.Controls.AddRange(new Control[] { l1, pathPanel, browse, reload, import, l2, l2b, latestBtn, listPanel, stateLabel, deleteBtn, prevPanel, status, applyBtn, quit });
+
+            // the pages keep a distance to the window edge: resize border and rounded corners belong to the window
+            campaignPage = new CampaignPage(this); savegamePage = new SavegamePage(this);
+            tabs.Bounds = new Rectangle(20, Head + 1, ClientSize.Width - 40, Tabs - 1); tabs.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            foreach (Panel p in new Panel[] { campaignPage, savegamePage, persistencePage })
+            {
+                p.Bounds = new Rectangle(Grip, Head + Tabs, ClientSize.Width - 2 * Grip, ClientSize.Height - Head - Tabs - Grip); p.Visible = false;
+                p.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; Controls.Add(p);
+            }
+            Controls.Add(tabs); Controls.Add(header);
+            tabs.Changed += delegate { ShowPage(); };
+            watch.Interval = 2000; watch.Tick += delegate
+            {
+                bool now = Core.DcsRunning(); if (now == DcsRunning) return;
+                DcsRunning = now; if (!now) ReloadPages(); campaignPage.DcsChanged(); savegamePage.DcsChanged();
+            };
 
             browse.Click += delegate
             {
@@ -156,14 +179,50 @@ namespace MissionScriptingManager
                 try { d.InitialDirectory = Path.GetDirectoryName(pathBox.Text); d.FileName = Path.GetFileName(pathBox.Text); } catch { }
                 if (d.ShowDialog(this) == DialogResult.OK) ImportFrom(d.FileName);
             };
-            importLink.Click += delegate { if (statusAction != null) statusAction(); };
             applyBtn.Click += delegate { DoApply(); };
             quit.Click += delegate { Close(); };
             FormClosing += OnClosing;
 
             pathBox.Text = LoadSettings();
             SelfUpdate.CleanupOld(Application.ExecutablePath);
+            DcsRunning = Core.DcsRunning();
+            tabs.Set("Savegames", "Persistence");
             LoadAll();
+            tabs.Pick(settings.Get("Tab", tabs.Names[0])); if (!tabs.Names.Contains(settings.Get("Tab", tabs.Names[0]))) ShowPage();
+        }
+
+        // ---- tabs
+
+        // Looks for missions and savegames again. The tab Campaigns comes and goes with them.
+        void ReloadPages()
+        {
+            bool campaigns = false;
+            try { campaigns = campaignPage.Reload(); savegamePage.Reload(); } catch (Exception e) { Log.Write("tabs: " + e.Message); }
+            string now = tabs.Picked;
+            if (campaigns) tabs.Set("Campaigns", "Savegames", "Persistence"); else tabs.Set("Savegames", "Persistence");
+            if (tabs.Picked != now) ShowPage();
+        }
+
+        void ShowPage()
+        {
+            string t = tabs.Picked;
+            campaignPage.Visible = t == "Campaigns"; savegamePage.Visible = t == "Savegames"; persistencePage.Visible = t == "Persistence";
+        }
+
+        internal void ShowTab(string name) { tabs.Pick(name); }
+
+        // another program (DCS, the Explorer) may have changed something meanwhile
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (shown && !DcsRunning) ReloadPages(); }
+
+        // the block of the 4S missions; a block file without a savegame folder is too old for the tab Campaigns
+        internal BlockState StateOf4S()
+        {
+            for (int i = 0; fileOk && i < blocks.Count; i++)
+            {
+                SaveRule r = SaveRule.Of(blocks[i]);
+                if (r != null && r.Folder == "4S") return states[i];
+            }
+            return BlockState.Missing;
         }
 
         // ---- borderless window: drop shadow, minimize from the taskbar, rounded region, resize border
@@ -220,8 +279,8 @@ namespace MissionScriptingManager
         {
             base.OnShown(e);
             Theme.DarkScrollbars(preview); Theme.DarkScrollbars(cards); Theme.TabWidth(preview, 16);
-            if (cardList.Count > 0) cardList[0].Focus(); else applyBtn.Focus();
-            pathBox.Select(pathBox.Text.Length, 0);
+            tabs.Focus();
+            pathBox.Select(pathBox.Text.Length, 0); shown = true; watch.Start();
             if (autoCheck.On) { CheckAppUpdate(); StartBlockSync(false); }
         }
 
@@ -256,7 +315,7 @@ namespace MissionScriptingManager
             if (m == null) return;
             if (Pending() && MessageBox.Show(this, "The switch changes have not been applied yet and will be lost. Update anyway?", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            importLink.Enabled = false; updateBtn.Enabled = false; info.Text = "Downloading v" + m.Version + "...";
+            updateBtn.Enabled = false; status.Show("Downloading v" + m.Version + "...", Theme.Text);
             string exe = Application.ExecutablePath;
             Background(delegate
             {
@@ -276,7 +335,7 @@ namespace MissionScriptingManager
                     Log.Write("app update failed: " + e.Message);
                     Ui(delegate
                     {
-                        importLink.Enabled = true; updateBtn.Enabled = true; UpdateInfo();
+                        updateBtn.Enabled = true; UpdateInfo();
                         if (MessageBox.Show(this, "The update could not be installed:\n" + e.Message +
                                 "\n\nOpen the download page on GitHub instead?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                             try { System.Diagnostics.Process.Start("https://github.com/" + AppInfo.Repo + "/releases/latest"); } catch { }
@@ -477,6 +536,9 @@ namespace MissionScriptingManager
                 foreach (FoundBlock f in Importer.Find(text, blocks, null, new List<string>()))
                     if (f.State == ImportState.New) orphans++;
 
+            oldSaves.Clear();
+            try { if (fileOk) oldSaves = Savegames.Find(text, blocks, SavedDir); } catch (Exception e) { Log.Write("savegames: " + e.Message); }
+
             for (int i = 0; i < blocks.Count; i++)
             {
                 Block b = blocks[i];
@@ -497,7 +559,7 @@ namespace MissionScriptingManager
             LoadRemoteState();
             if (blocks.Count == 0 && orphans == 0) errors.Add("No block files in " + BlocksDir);
             Pick(blocks.Count > 0 ? 0 : -1);
-            UpdateInfo();
+            UpdateInfo(); ReloadPages();
         }
 
         void Pick(int i)
@@ -516,6 +578,14 @@ namespace MissionScriptingManager
             return w;
         }
 
+        // a switch differs from the file; an older block version alone does not count, see Pending
+        bool Toggled()
+        {
+            List<bool> w = Wanted();
+            for (int i = 0; fileOk && i < w.Count; i++) if (w[i] != (states[i] != BlockState.Missing)) return true;
+            return false;
+        }
+
         bool Pending()
         {
             if (!fileOk) return false;
@@ -528,27 +598,53 @@ namespace MissionScriptingManager
         void UpdateInfo()
         {
             applyBtn.Enabled = fileOk && blocks.Count > 0;
-            importLink.Visible = false; info.Width = statusPanel.Width - 32; statusAction = null;
-            if (errors.Count > 0) { info.ForeColor = Theme.Bad; info.Text = string.Join("\n", errors.ToArray()); statusPanel.Edge = Theme.Bad; }
-            else if (Pending()) { info.ForeColor = Theme.Orange; info.Text = "Unsaved changes. \"Apply\" writes the file and makes a backup first."; statusPanel.Edge = Theme.Orange; }
+            if (errors.Count > 0) status.Show(string.Join("\n", errors.ToArray()), Theme.Bad);
+            else if (oldSaves.Count > 0 && !Toggled())
+                status.Show("Savegames found in the old folder: " + SaveCounts() + ". Move them to the new folder persistence\\?", Theme.Text, "Move...", MoveSaves);
+            else if (Pending()) status.Show("Unsaved changes. \"Apply\" writes the file and makes a backup first.", Theme.Orange);
             else if (appUpdate != null)
-                ShowAction("Update available: v" + appUpdate.Version + " (you have v" + AppInfo.Version + ").", "Install", InstallAppUpdate);
+                status.Show("Update available: v" + appUpdate.Version + " (you have v" + AppInfo.Version + ").", Theme.Text, "Install", InstallAppUpdate);
             else if (pendingLocal > 0)
-                ShowAction(pendingLocal == 1 ? "1 block has a newer version on GitHub but was changed here."
-                                             : pendingLocal + " blocks have a newer version on GitHub but were changed here.", "Review", delegate { StartBlockSync(true); });
+                status.Show(pendingLocal == 1 ? "1 block has a newer version on GitHub but was changed here."
+                                             : pendingLocal + " blocks have a newer version on GitHub but were changed here.", Theme.Text, "Review", delegate { StartBlockSync(true); });
             else if (orphans > 0)
-                ShowAction(orphans == 1 ? "The file contains 1 marked block that has no block file yet."
-                                        : "The file contains " + orphans + " marked blocks that have no block file yet.", "Import now", delegate { ImportFrom(pathBox.Text.Trim()); });
-            else if (notice != null) { info.ForeColor = Theme.Text; info.Text = notice; statusPanel.Edge = Theme.Border; }
-            else { info.ForeColor = Theme.Good; info.Text = "✓  The file matches the selection."; statusPanel.Edge = Theme.Border; }
-            statusPanel.Invalidate();
+                status.Show(orphans == 1 ? "The file contains 1 marked block that has no block file yet."
+                                        : "The file contains " + orphans + " marked blocks that have no block file yet.", Theme.Text, "Import now", delegate { ImportFrom(pathBox.Text.Trim()); });
+            else if (notice != null) status.Show(notice, Theme.Text);
+            else status.Show("✓  The file matches the selection.", Theme.Good);
         }
 
-        void ShowAction(string text, string button, Action action)
+        internal string SavedDir { get { string p = settings.Get("SavedGamesPath", ""); return p.Length > 0 ? p : Savegames.Locate(loadedPath); } }
+
+        string SaveCounts()
         {
-            info.ForeColor = Theme.Text; statusPanel.Edge = Theme.Orange; info.Text = text;
-            importLink.Text = button; importLink.Visible = true; importLink.Enabled = true; statusAction = action;
-            info.Width = statusPanel.Width - 32 - 120; importLink.Invalidate();
+            List<string> l = new List<string>();
+            foreach (OldSaves o in oldSaves) l.Add(o.Block.Short + " (" + o.Files.Count + ")");
+            return string.Join(", ", l.ToArray());
+        }
+
+        internal string OldSaveText { get { return oldSaves.Count > 0 ? SaveCounts() : ""; } }
+
+        internal void MoveSaves()
+        {
+            string saved = SavedDir, ask = "Move these savegames to their new folder?\n", older = "";
+            foreach (OldSaves o in oldSaves)
+            {
+                ask += "\n" + o.Block.Short + ": " + o.Files.Count + (o.Files.Count == 1 ? " file" : " files") + " to " + Savegames.Home(saved, o.Rule.Folder);
+                if (states[blocks.IndexOf(o.Block)] == BlockState.InstalledOtherVersion) older += (older == "" ? "" : ", ") + o.Block.Short;
+            }
+            ask += "\n\nA copy of every file is kept in backups there." + (older == "" ? "" :
+                "\n\nMissionScripting.lua has an older version of " + older + " that only knows the old folder. It is updated first, with a backup.");
+            if (MessageBox.Show(this, ask, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try
+            {
+                int n = Savegames.Move(oldSaves, saved, loadedPath, Path.Combine(baseDir, "backup"));
+                Log.Write(n + " savegames moved to " + Path.Combine(saved, "persistence"));
+                notice = n + (n == 1 ? " savegame was" : " savegames were") + " moved. Copies are in the backups folders.";
+            }
+            catch (ApplyException e) { MessageBox.Show(this, e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception e) { MessageBox.Show(this, "Not all savegames could be moved:\n" + e.Message + "\n\nNothing is lost: files that were not moved are still in the old folder.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            ReloadKeepingSwitches();
         }
 
         void ImportFrom(string source)
@@ -594,6 +690,7 @@ namespace MissionScriptingManager
 
         void OnClosing(object sender, FormClosingEventArgs e)
         {
+            settings.Set("Tab", tabs.Picked); settings.Save();
             if (!restarting && Pending() && MessageBox.Show(this, "The changes have not been applied yet. Exit anyway?", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 e.Cancel = true;

@@ -10,7 +10,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-namespace MissionScriptingManager
+namespace MissionManager
 {
     // ---- settings.ini next to the exe: simple key=value lines, unknown keys are kept
     public class Settings
@@ -21,7 +21,7 @@ namespace MissionScriptingManager
         {
             this.path = path;
             try { if (File.Exists(path)) lines.AddRange(File.ReadAllLines(path, Encoding.UTF8)); } catch { }
-            if (lines.Count == 0) lines.Add("[MissionScriptingManager]");
+            if (lines.Count == 0) lines.Add("[MissionManager]");
         }
         public string Get(string key, string def)
         {
@@ -118,7 +118,7 @@ namespace MissionScriptingManager
         static WebClient Client()
         {
             WebClient w = new WebClient();
-            w.Headers[HttpRequestHeader.UserAgent] = "MissionScriptingManager/" + AppInfo.Version;
+            w.Headers[HttpRequestHeader.UserAgent] = "MissionManager/" + AppInfo.Version;
             w.Encoding = Encoding.UTF8;
             return w;
         }
