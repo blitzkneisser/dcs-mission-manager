@@ -79,7 +79,7 @@ static class UiTest
                 string text = ""; IntPtr s = IntPtr.Zero;
                 while ((s = FindWindowEx(h, s, "Static", null)) != IntPtr.Zero) { StringBuilder sb = new StringBuilder(2000); GetWindowText(s, sb, 2000); text += sb; }
                 lock (dialogs) dialogs.Add(text);
-                PostMessage(h, 0x111, (IntPtr)(text.StartsWith("Delete ") || text.StartsWith("Move ") || text.StartsWith("Restore ") || text.StartsWith("Replace ") ? answer : Ok), IntPtr.Zero);   // WM_COMMAND
+                PostMessage(h, 0x111, (IntPtr)(text.StartsWith("Delete ") || text.StartsWith("Move ") || text.StartsWith("Rename ") || text.StartsWith("Restore ") || text.StartsWith("Replace ") ? answer : Ok), IntPtr.Zero);   // WM_COMMAND
                 Thread.Sleep(300);
             }
         }
@@ -150,7 +150,28 @@ static class UiTest
         saves.GetType().GetField("backup", Hidden).SetValue(saves, l.Find(b => b.Comment.Contains("NATO advantage"))); answer = No; Do(saves, "RestoreBackup"); Check("savegames: No = not restored", File.ReadAllText(save).Contains("start=NATO advantage"));
         answer = Yes; Do(saves, "RestoreBackup"); Check("savegames: Yes = restored, the state before is kept", File.ReadAllText(save).Contains("start=My start") && ((List<Backup>)Of(saves, "backups")).Count == 3); Shot("backups.png");
         Size full = form.Size; form.Size = form.MinimumSize; Pump(200); Shot("backups_small.png"); Call("ShowTab", "Campaigns"); Pump(200); Shot("campaigns_small.png");
-        Check("small window: no horizontal scroll bar", !((ScrollableControl)Of(page, "list")).HorizontalScroll.Visible); form.Size = full; Call("ShowTab", "Persistence"); Pump(200);
+        Check("small window: no horizontal scroll bar", !((ScrollableControl)Of(page, "list")).HorizontalScroll.Visible); Renamed(page, home, missions); Pump(200); Shot("fog_small.png"); form.Size = full; Pump(200); Shot("fog.png"); Call("ShowTab", "Persistence"); Pump(200);
+    }
+
+    // the new _sp mission is installed and there is a savegame of _sp_dyn: rename, then the switch for Fog of War
+    static void Renamed(object page, string home, string missions)
+    {
+        string miz = Path.Combine(missions, "4S_Black_Sea_Shanty_sp.miz"), old = Path.Combine(home, "4S_Black_Sea_Shanty_sp_dyn.txt"), now = Path.Combine(home, "4S_Black_Sea_Shanty_sp.txt");
+        using (FileStream f = new FileStream(miz, FileMode.Create)) using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(f, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("mission").Open())) w.Write("mission = {\n[\"optionsView\"] = \"optview_onlyallies\",\n}");
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("l10n/DEFAULT/dictionary").Open())) w.Write("Version 1.13.0");
+        }
+        File.WriteAllText(old, "version=1\ntheatre=Caucasus\n"); Call("LoadAll"); Call("ShowTab", "Campaigns");
+        List<CampaignVersion> l = ((Dictionary<string, List<CampaignVersion>>)Of(page, "versions"))["4S_Black_Sea_Shanty"]; page.GetType().GetField("version", Hidden).SetValue(page, l.Find(v => v.Key == "sp")); Do(page, "Fill");
+        Check("rename: offered, start waits", Says(page).Contains("was called _sp_dyn") && !Enabled(page, "startBtn") && ((StatusLine)Of(page, "status")).Button.Text == "Rename...");
+        answer = No; Call("MoveSaves"); Pump(200); Check("rename: No = nothing changed", Asked("_sp_dyn is now _sp") && File.Exists(old) && !File.Exists(now));
+        answer = Yes; Call("MoveSaves"); Pump(200); Check("rename: Yes = renamed", !File.Exists(old) && File.ReadAllText(now).Contains("slots=dynamic") && Status.Contains("now called _sp"));
+        MiniToggle fog = (MiniToggle)Of(page, "fog"); Label text = (Label)Of(page, "fogText"); string marks = text.Text;
+        Check("fog: off and usable", fog.Enabled && !fog.On && marks.StartsWith("Off:") && Enabled(page, "startBtn"));
+        typeof(MiniToggle).GetMethod("OnClick", Hidden).Invoke(fog, new object[] { EventArgs.Empty }); Pump(100);
+        Check("fog: the click changes the mission, text and state follow", fog.On && Campaign.FogOfWar(miz) == true && text.Text.StartsWith("On:") && Says(page).Contains("campaign goes on") && File.Exists(now));
+        foreach (string n in new[] { "about", "fogText", "running" }) { Label q = (Label)Of(page, n); Check("text fits: " + n, TextRenderer.MeasureText(q.Text, q.Font, new Size(q.Width, 0), TextFormatFlags.WordBreak).Height <= q.Height); }
     }
 
     static void Setup()

@@ -5,10 +5,14 @@
   "needs": "1.2.0",
   "sides": {"blue": "NATO", "red": "Warsaw Pact"},
   "variants": [
-    {"key": "mp", "text": "multiplayer server"},
-    {"key": "sp_dyn", "text": "single player rules on a local server"},
-    {"key": "sp_dyn_fow", "text": "test version with Fog of War"}
+    {"key": "mp", "text": "Several players, together or against each other: full prices, larger attacks, saves itself every 10 minutes."},
+    {"key": "sp", "text": "One player on your own server: cheaper support, more points, smaller enemy attacks, save at any time.", "former": "sp_dyn", "since": "1.6.0"}
   ],
+  "ended": [
+    "sp_fixed",
+    "sp_dyn_fow"
+  ],
+  "fog": "1.6.0",
   "map": {"north": -310042, "south": -519411, "west": -879171, "east": -603149},
   "zones": [
     {"name": "Allstedt", "kind": "airfield", "x": -326042, "z": -628749, "home": true, "level": "home"},

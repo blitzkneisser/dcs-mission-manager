@@ -9,7 +9,7 @@ its user is in the [README](../README.md); this file does not repeat it.
   So no `$"..."`, `?.`, `nameof`, `=> ` members or `out var`. A new source file must be added to `build.cmd`,
   `tests\ui.cmd` and, if it holds logic without UI, `tests\test.cmd`.
 - The program is one exe that works in its own folder (`baseDir`). It writes nowhere else except the chosen
-  `MissionScripting.lua` and, for savegames, backups and new campaigns, `Saved Games\DCS`.
+  `MissionScripting.lua` and, for savegames, backups and new campaigns, `Saved Games\DCS`; the switch for Fog of War changes the installed mission file.
 - **History of the name:** MissionScripting Manager in `blitzkneisser/dcs-missionscripting-manager` until 1.4.0. Copies of that time ask the old
   address for updates and rely on GitHub's redirect: never create a repository with the old name. They replace their own exe, so the
   program also has to work as `MissionScriptingManager.exe`. The AppId of the installer stays the same for ever.
@@ -19,7 +19,7 @@ its user is in the [README](../README.md); this file does not repeat it.
 | `src\Core.cs` | `Block` (parse a block file), `ScriptFile` (bytes, BOM, line endings), `Core` (state, compute, apply, delete), `Importer` |
 | `src\Savegames.cs` | `SaveRule` (the `-- saves:` line of a block), `Savegames` (find and move savegames at the old place, folder of DCS in Saved Games) |
 | `src\Backups.cs` | `SaveSlot` (one campaign: back up, restore, list), comments in `backups\comments.txt` |
-| `src\Campaigns.cs` | 4S campaigns: data from `campaigns\` (built into the exe), the rule for a possible front (`Give`, `Settle`, `Possible`), own presets, installed missions, `Start` |
+| `src\Campaigns.cs` | 4S campaigns: data from `campaigns\` (built into the exe), the rule for a possible front (`Give`, `Settle`, `Possible`), own presets, installed missions, `Start`, renamed versions (`Rename`), the map view in the mission file (`SetFogOfWar`) |
 | `src\Updater.cs` | `Settings`, `DcsLocator`, `Log`, `Http`, `Hash`, `Manifest` + `SelfUpdate` (app), `SyncState` + `BlockSync` (block files) |
 | `src\MainForm.cs` | Main window: tabs and the tab Persistence. Layout in the constructor, then sections for tabs, window frame, updates, local files, content |
 | `src\CampaignPage.cs`, `src\MapEditor.cs` | Tab Campaigns: choice, editor steps with undo, start; the map only draws and reports clicks |
@@ -69,6 +69,11 @@ SHA here always means the git blob SHA (`Hash.GitBlob`), which is what the GitHu
 - **Campaigns** (`CampaignPage.Reload` > `Campaign.Installed`): the tab exists only when a mission file or a savegame is found. A click on the
   map goes through `Campaign.Give`, which returns the new situation or the reason why not; `Settle` then makes cut off places neutral and
   gives holes behind a front to the side around them. `Campaign.Start` backs up through `SaveSlot.Store` and writes the save.
+- **Renamed version** (`former` and `since` in the campaign data): a mission file with today's name counts only from version `since` on.
+  `Campaign.Rename` runs with **Move...** / **Rename...** (`MainForm.MoveSaves`), only once the new mission is installed. The line
+  `slots=dynamic` tells savegames of today's `_sp` from those of the older one; `core\cp_save.lua` of the missions follows the same rules.
+- **Fog of War** (`Campaign.SetFogOfWar`): changes `optionsView` in a copy of the `.miz`, compares all other files in it, then swaps the two.
+  The mission reads the setting at the start and leaves out its marks (from version `fog` in the campaign data on).
 - **App update** (`CheckAppUpdate`, `SelfUpdate.Install`): `manifest.json` of the latest release, SHA256 check, the
   running exe is renamed to `.old` and removed at the next start.
 

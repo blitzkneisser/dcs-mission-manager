@@ -59,13 +59,16 @@ namespace MissionManager
             return l;
         }
 
-        public Backup Store(string comment)
+        public Backup Store(string comment) { return StoreAs(this, comment); }
+
+        // a copy of this campaign among the backups of "to"
+        public Backup StoreAs(SaveSlot to, string comment)
         {
-            Directory.CreateDirectory(BackupDir); DateTime now = DateTime.Now;
+            Directory.CreateDirectory(to.BackupDir); DateTime now = DateTime.Now;
             Backup b = new Backup(); b.Time = now; b.Comment = Clean(comment);
-            b.File = Savegames.Free(Path.Combine(BackupDir, Stem + "_" + now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)), ".txt");
+            b.File = Savegames.Free(Path.Combine(to.BackupDir, to.Stem + "_" + now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)), ".txt");
             Savegames.Copy(File, b.File);
-            if (b.Comment != "") Note(b, b.Comment);
+            if (b.Comment != "") to.Note(b, b.Comment);
             return b;
         }
 
@@ -100,7 +103,12 @@ namespace MissionManager
 
         public void Note(Backup b, string comment)
         {
-            Dictionary<string, string> d = Comments(); d[Path.GetFileName(b.File)] = b.Comment = Clean(comment);
+            Dictionary<string, string> d = Comments(); d[Path.GetFileName(b.File)] = b.Comment = Clean(comment); WriteNotes(d);
+        }
+        public void Forget(Backup b) { Dictionary<string, string> d = Comments(); if (d.Remove(Path.GetFileName(b.File))) WriteNotes(d); }
+
+        void WriteNotes(Dictionary<string, string> d)
+        {
             List<string> l = new List<string>(); foreach (KeyValuePair<string, string> kv in d) l.Add(kv.Key + "=" + kv.Value);
             l.Sort(StringComparer.OrdinalIgnoreCase); System.IO.File.WriteAllLines(NoteFile, l.ToArray(), new UTF8Encoding(false));
         }

@@ -42,6 +42,7 @@ namespace MissionManager
         List<MissionCard> cardList = new List<MissionCard>();
         List<string> errors = new List<string>();
         List<OldSaves> oldSaves = new List<OldSaves>();   // savegames at the place an older block version used
+        List<Campaign> renames = new List<Campaign>();    // campaigns whose savegames have the former name of their version (_sp_dyn is now _sp)
         int orphans;    // marked blocks in MissionScripting.lua without a file in blocks\
         int selected = -1;
         bool fileOk;
@@ -71,7 +72,7 @@ namespace MissionManager
             AutoScaleMode = AutoScaleMode.None;
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(1080, area.Width), Math.Min(840, area.Height));
-            MinimumSize = new Size(880, 640);
+            MinimumSize = new Size(880, 720);
             Font = new Font("Segoe UI", 9.5f);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Back; ForeColor = Theme.Text;
@@ -538,6 +539,7 @@ namespace MissionManager
 
             oldSaves.Clear();
             try { if (fileOk) oldSaves = Savegames.Find(text, blocks, SavedDir); } catch (Exception e) { Log.Write("savegames: " + e.Message); }
+            renames = FindRenames(false);
 
             for (int i = 0; i < blocks.Count; i++)
             {
@@ -599,8 +601,7 @@ namespace MissionManager
         {
             applyBtn.Enabled = fileOk && blocks.Count > 0;
             if (errors.Count > 0) status.Show(string.Join("\n", errors.ToArray()), Theme.Bad);
-            else if (oldSaves.Count > 0 && !Toggled())
-                status.Show("Savegames found in the old folder: " + SaveCounts() + ". Move them to the new folder persistence\\?", Theme.Text, "Move...", MoveSaves);
+            else if (OldSaveText != "" && !Toggled()) status.Show(OldSaveText, Theme.Text, OldSaveButton, MoveSaves);
             else if (Pending()) status.Show("Unsaved changes. \"Apply\" writes the file and makes a backup first.", Theme.Orange);
             else if (appUpdate != null)
                 status.Show("Update available: v" + appUpdate.Version + " (you have v" + AppInfo.Version + ").", Theme.Text, "Install", InstallAppUpdate);
@@ -623,27 +624,52 @@ namespace MissionManager
             return string.Join(", ", l.ToArray());
         }
 
-        internal string OldSaveText { get { return oldSaves.Count > 0 ? SaveCounts() : ""; } }
+        internal string OldSaveText
+        {
+            get
+            {
+                return oldSaves.Count > 0 ? "Savegames found in the old folder: " + SaveCounts() + ". Move them to the new folder persistence\\?"
+                     : renames.Count > 0 ? "The version _sp_dyn is now called _sp. Rename the savegames of " + Names(renames) + " too?" : "";
+            }
+        }
+        internal string OldSaveButton { get { return oldSaves.Count > 0 ? "Move..." : "Rename..."; } }
+        static string Names(List<Campaign> l) { return string.Join(" and ", l.ConvertAll<string>(delegate(Campaign c) { return c.Name; }).ToArray()); }
+
+        // oldPlace: also savegames that have yet to move
+        List<Campaign> FindRenames(bool oldPlace)
+        {
+            try { List<string> missions = Campaign.MissionFiles(MissionsDir); return Campaign.All().FindAll(delegate(Campaign c) { return c.ToRename(SavedDir, missions, oldPlace) != null; }); }
+            catch (Exception e) { Log.Write("savegames: " + e.Message); return new List<Campaign>(); }
+        }
 
         internal void MoveSaves()
         {
-            string saved = SavedDir, ask = "Move these savegames to their new folder?\n", older = "";
+            string saved = SavedDir, ask = oldSaves.Count > 0 ? "Move these savegames to their new folder?\n" : "", older = ""; bool move = oldSaves.Count > 0; List<Campaign> names = FindRenames(move);
             foreach (OldSaves o in oldSaves)
             {
                 ask += "\n" + o.Block.Short + ": " + o.Files.Count + (o.Files.Count == 1 ? " file" : " files") + " to " + Savegames.Home(saved, o.Rule.Folder);
                 if (states[blocks.IndexOf(o.Block)] == BlockState.InstalledOtherVersion) older += (older == "" ? "" : ", ") + o.Block.Short;
             }
+            if (names.Count > 0) ask += (move ? "\n\nThen the" : "Rename the") + " savegames of " + Names(names) + (move ? " get their new name" : "") + ": _sp_dyn is now _sp, the campaign goes on.\nSavegames of the older _sp with fixed slots go to the backups (_sp_fixed).";
             ask += "\n\nA copy of every file is kept in backups there." + (older == "" ? "" :
                 "\n\nMissionScripting.lua has an older version of " + older + " that only knows the old folder. It is updated first, with a backup.");
             if (MessageBox.Show(this, ask, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             try
             {
-                int n = Savegames.Move(oldSaves, saved, loadedPath, Path.Combine(baseDir, "backup"));
-                Log.Write(n + " savegames moved to " + Path.Combine(saved, "persistence"));
-                notice = n + (n == 1 ? " savegame was" : " savegames were") + " moved. Copies are in the backups folders.";
+                string done = "";
+                if (move)
+                {
+                    int n = Savegames.Move(oldSaves, saved, loadedPath, Path.Combine(baseDir, "backup"));
+                    Log.Write(n + " savegames moved to " + Path.Combine(saved, "persistence"));
+                    done = n + (n == 1 ? " savegame was" : " savegames were") + " moved. ";
+                }
+                List<string> missions = Campaign.MissionFiles(MissionsDir); names = FindRenames(false);
+                foreach (Campaign c in names) Log.Write(c.File + ": " + c.Rename(saved, c.ToRename(saved, missions, false)) + " savegames and backups renamed");
+                if (names.Count > 0) done += "The savegames of " + Names(names) + " are now called _sp. ";
+                notice = done + "Copies are in the backups folders.";
             }
             catch (ApplyException e) { MessageBox.Show(this, e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-            catch (Exception e) { MessageBox.Show(this, "Not all savegames could be moved:\n" + e.Message + "\n\nNothing is lost: files that were not moved are still in the old folder.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception e) { MessageBox.Show(this, "Not all savegames could be moved or renamed:\n" + e.Message + "\n\nNothing is lost: the other files are still where they were.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             ReloadKeepingSwitches();
         }
 

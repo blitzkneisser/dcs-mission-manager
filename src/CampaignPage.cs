@@ -15,7 +15,9 @@ namespace MissionManager
         readonly Label missionLabel = MainForm.MakeLabel("MISSION", Theme.Orange, true), versionLabel = MainForm.MakeLabel("VERSION", Theme.Orange, true),
             startLabel = MainForm.MakeLabel("START", Theme.Orange, true), mapLabel = MainForm.MakeLabel("CLICK A PLACE TO GIVE IT TO", Theme.Orange, true);
         readonly Panel missionBox = new Panel(), versionBox = new Panel();
-        readonly Label running = new Label(), hint = new Label();
+        readonly Label about = new Label(), running = new Label(), hint = new Label(), fogText = new Label(),
+            fogLabel = MainForm.MakeLabel("ENEMIES ON THE F10 MAP", Theme.Orange, true);
+        readonly MiniToggle fog = new MiniToggle("DCS Fog of War instead of the marks");
         readonly RoundPanel listPanel = new RoundPanel(), mapPanel = new RoundPanel();
         readonly CardList list = new CardList();
         readonly RoundButton saveBtn = new RoundButton("Save preset...", false), deleteBtn = new RoundButton("Delete", false),
@@ -34,12 +36,14 @@ namespace MissionManager
         List<Campaign> campaigns = new List<Campaign>();                                  // with something installed or saved
         readonly Dictionary<string, List<CampaignVersion>> versions = new Dictionary<string, List<CampaignVersion>>();
         List<Preset> presets = new List<Preset>();
-        Campaign campaign; CampaignVersion version; string brush = "blue", result, problem; bool confirm;
+        Campaign campaign; CampaignVersion version; string brush = "blue", result, problem; bool confirm; bool? fogNow;
 
         public CampaignPage(MainForm app)
         {
             this.app = app; BackColor = Theme.Back; ForeColor = Theme.Text;
             running.ForeColor = Theme.Dim; running.Font = new Font("Segoe UI", 8.5f); running.UseMnemonic = false;
+            foreach (Label l in new Label[] { about, fogText }) { l.ForeColor = Theme.Dim; l.Font = new Font("Segoe UI", 8.5f); l.UseMnemonic = false; }
+            about.ForeColor = Theme.Text; fog.BackColor = Theme.Back; fog.Changed += delegate { SwitchFog(); };
             hint.ForeColor = Theme.Dim; hint.Font = new Font("Segoe UI", 8.5f); hint.TextAlign = ContentAlignment.MiddleRight; hint.UseMnemonic = false; hint.AutoEllipsis = true;
             listPanel.Padding = new Padding(8); listPanel.Controls.Add(list);
             mapPanel.Padding = new Padding(10); map.Dock = DockStyle.Fill; mapPanel.Controls.Add(map);
@@ -53,7 +57,7 @@ namespace MissionManager
             map.PlaceClicked += GivePlace; map.PlaceHover += ShowHint;
             saveBtn.Click += delegate { SavePreset(); }; deleteBtn.Click += delegate { DeletePreset(); };
             undoBtn.Click += delegate { Undo(); }; clearBtn.Click += delegate { ClearMap(); }; startBtn.Click += delegate { StartClicked(); };
-            Controls.AddRange(new Control[] { missionLabel, versionLabel, startLabel, mapLabel, missionBox, versionBox, running, hint, listPanel, mapPanel, saveBtn, deleteBtn, undoBtn, clearBtn, status, startBtn });
+            Controls.AddRange(new Control[] { missionLabel, versionLabel, startLabel, mapLabel, missionBox, versionBox, about, running, fogLabel, fog, fogText, hint, listPanel, mapPanel, saveBtn, deleteBtn, undoBtn, clearBtn, status, startBtn });
         }
 
         // ---- data
@@ -79,11 +83,7 @@ namespace MissionManager
             { string p = Save(c, v); if (p != null && File.GetLastWriteTime(p) > best) { best = File.GetLastWriteTime(p); campaign = c; version = v; } }
         }
 
-        string Save(Campaign c, CampaignVersion v)
-        {
-            string p = c.SavePath(app.SavedDir, v.Key); if (File.Exists(p)) return p;
-            p = c.OldPath(app.SavedDir, v.Key); return File.Exists(p) ? p : null;
-        }
+        string Save(Campaign c, CampaignVersion v) { return c.Running(app.SavedDir, v); }
 
         void Load(Preset p)
         {
@@ -99,7 +99,8 @@ namespace MissionManager
             List<CampaignVersion> l = versions[campaign.File];
             Chips(versionBox, l.Count, delegate(int i) { return "_" + l[i].Key; }, delegate(int i) { return l[i] == version; }, delegate(int i) { version = l[i]; });
 
-            string save = Save(campaign, version), t = char.ToUpper(version.Text[0]) + version.Text.Substring(1) + (version.Number != null ? "  ·  v" + version.Number : version.Mission == null ? "  ·  mission file not found" : "") + "\n";
+            about.Text = version.Text; string save = Save(campaign, version), t = (version.Mission == null ? "Mission file not found" : version.Number != null ? "Mission v" + version.Number : "Mission of unknown version") + "\n";
+            fogNow = version.Mission != null && version.Number != null && version.Number >= campaign.Fog ? Campaign.FogOfWar(version.Mission) : null;
             Situation now = null; try { if (save != null) now = campaign.Read(File.ReadAllText(save)); } catch (IOException) { }
             running.Text = t + (save == null ? "No campaign yet" : "Saved " + File.GetLastWriteTime(save).ToString("yyyy-MM-dd HH:mm") + (now != null ? "  ·  " + campaign.Summary(now) : ""));
 
@@ -149,9 +150,28 @@ namespace MissionManager
 
         void Reset() { result = problem = null; confirm = false; }
 
+        void ShowFog()
+        {
+            fog.On = fogNow == true; fog.Enabled = fogNow != null && !app.DcsRunning;
+            fogText.Text = fogNow == null ? (version.Mission != null && version.Number != null && version.Number < campaign.Fog ? "The mission needs v" + campaign.Fog + " or newer to switch this." : "Cannot be switched in this mission file.")
+                : fogNow == true ? "On: DCS shows on the map what your side detects. The marks of the mission are off."
+                : "Off: the mission marks enemy ground groups your side sees and aircraft on your radar.";
+        }
+
+        // Changes the mission file at once; a running campaign goes on.
+        void SwitchFog()
+        {
+            bool on = fog.On; Reset();
+            try { Campaign.SetFogOfWar(version.Mission, on); Log.Write("Fog of War " + (on ? "on: " : "off: ") + Path.GetFileName(version.Mission)); }
+            catch (ApplyException e) { problem = e.Message; }
+            catch (Exception e) { problem = "The mission file could not be changed: " + e.Message; }
+            fogNow = Campaign.FogOfWar(version.Mission); ShowState();
+            if (problem == null) status.Show("✓  _" + version.Key + " now uses " + (on ? "the Fog of War of DCS" : "the marks of the mission") + ". Your campaign goes on.", Theme.Good);
+        }
+
         void ShowState()
         {
-            bool dcs = app.DcsRunning, possible = campaign.Possible(step.Now); BlockState b = app.StateOf4S(); string save = Save(campaign, version);
+            ShowFog(); bool dcs = app.DcsRunning, possible = campaign.Possible(step.Now); BlockState b = app.StateOf4S(); string save = Save(campaign, version);
             undoBtn.Enabled = undo.Count > 0; saveBtn.Enabled = possible; deleteBtn.Enabled = step.From != null && step.From.Own && !step.Edited;
             startBtn.Enabled = possible && !dcs && result == null && b == BlockState.Installed; startBtn.Text = confirm ? "Replace and start" : "Start campaign";
             Version needs = new Version(campaign.Needs);
@@ -160,6 +180,8 @@ namespace MissionManager
             else if (result != null) status.Show("✓  " + result, Theme.Good);
             else if (b != BlockState.Missing && File.Exists(campaign.OldPath(app.SavedDir, version.Key)))       // the move also updates an older block
             { startBtn.Enabled = false; status.Show("The savegame of this version is still in the old folder. It has to move first.", Theme.Orange, "Move...", app.MoveSaves); }
+            else if (b != BlockState.Missing && campaign.ToRename(app.SavedDir, new string[] { version.Mission ?? "" }, true) != null)
+            { startBtn.Enabled = false; status.Show("_" + version.Key + " was called _" + version.Former + " before. Its savegames get the new name first, the campaign goes on.", Theme.Orange, app.OldSaveButton, app.MoveSaves); }
             else if (b != BlockState.Installed)
                 status.Show(b == BlockState.Missing ? "The block 4S_save is not in MissionScripting.lua, so the mission could not load the campaign." : "MissionScripting.lua has an older version of the block 4S_save. Apply the new one first.",
                     Theme.Orange, "Persistence", delegate { app.ShowTab("Persistence"); });
@@ -248,7 +270,8 @@ namespace MissionManager
             int w = ClientSize.Width, h = ClientSize.Height, y = 12, bottom = h - 66, mx = LeftX + LeftW + 16;
             missionLabel.Visible = missionBox.Visible = campaigns.Count > 0;
             missionLabel.Location = new Point(LeftX, y); missionBox.SetBounds(LeftX, y + 20, LeftW, 32); y += 64;
-            versionLabel.Location = new Point(LeftX, y); versionBox.SetBounds(LeftX, y + 20, LeftW, 32); running.SetBounds(LeftX, y + 56, LeftW, 34); y += 100;
+            versionLabel.Location = new Point(LeftX, y); versionBox.SetBounds(LeftX, y + 20, LeftW, 32); about.SetBounds(LeftX, y + 56, LeftW, 32); running.SetBounds(LeftX, y + 92, LeftW, 34); y += 136;
+            fogLabel.Location = new Point(LeftX, y); fog.Location = new Point(LeftX, y + 20); fogText.SetBounds(LeftX, y + 42, LeftW, 32); y += 86;
             startLabel.Location = new Point(LeftX, y); listPanel.SetBounds(LeftX, y + 20, LeftW, Math.Max(60, bottom - y - 20 - 46));
             saveBtn.SetBounds(LeftX, bottom - 40, 196, 30); deleteBtn.SetBounds(LeftX + 204, bottom - 40, LeftW - 204, 30);
             mapLabel.Location = new Point(mx, 12); int x = mx;

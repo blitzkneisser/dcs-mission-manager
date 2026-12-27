@@ -56,7 +56,7 @@ Everything else (settings, backups, logs) stays on your computer.
 
 ## Campaigns
 
-1. Close DCS. Pick the mission and its version (`_mp`, `_sp_dyn` ...). Versions are found in `Saved Games\DCS\Missions` and its subfolders.
+1. Close DCS. Pick the mission and its version (`_mp`: several players, `_sp`: one player on a local server). They are found in `Saved Games\DCS\Missions` and its subfolders.
 2. Pick a preset under **START**, or change it on the map: choose a side above the map, then click the places it gets.
    **Clear** makes everything neutral except the home bases, **Undo** takes back one step.
 3. **Start campaign**. A running campaign of this version is backed up first (tab Savegames) and needs a second click.
@@ -69,6 +69,18 @@ roads between places of different owners, dashed lines connections without a roa
 cannot be deleted or replaced. Own presets are text files in `presets\` next to the program.
 
 The mission needs the block `4S_save` (tab Persistence), otherwise it could not load the campaign.
+
+**DCS Fog of War instead of the marks** decides how enemies appear on the F10 map (missions from Black Sea Shanty 1.13.0 and Mind the Gap 1.6.0 on):
+
+- Off: the mission marks enemy ground groups your side sees and aircraft on your radar.
+- On: the marks are off, and DCS itself shows what your side detects.
+
+The switch changes this one setting in the mission file at once. The running campaign goes on. In multiplayer the setting counts for everybody on
+the server.
+
+`_sp` was called `_sp_dyn` before these versions. When the new mission is installed and there are savegames with the former name, the program
+offers to rename them with their backups (**Rename...**). The campaign goes on. Savegames of the older `_sp` with fixed slots move to the
+backups as `_sp_fixed`.
 
 ## Savegames
 

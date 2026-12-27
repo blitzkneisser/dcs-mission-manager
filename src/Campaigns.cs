@@ -58,17 +58,22 @@ namespace MissionManager
         public bool Own { get { return File != null; } }
     }
 
-    public class CampaignVersion { public string Key, Text, Mission; public Version Number; }      // Mission: path of the .miz, null when only a save exists
+    public class CampaignVersion
+    {
+        public string Key, Text, Mission; public Version Number;      // Mission: path of the .miz, null when only a save exists
+        public string Former; public Version Since;                   // the version had another name before "Since"; older files with today's name are another version
+    }
 
     public class Campaign
     {
-        public string File, Name, Theatre, Needs;
+        public string File, Name, Theatre, Needs; public Version Fog;      // Fog: first version that leaves out its own marks under "Fog of War"
         public double North, South, West, East;                  // section of the ground picture
         public List<Place> Places = new List<Place>();
         public List<string[]> Links = new List<string[]>();      // roads: attacks use them
         public List<string[]> OtherLinks = new List<string[]>(); // air links and connections behind the front: count for the rule only
         public List<Preset> Fixed = new List<Preset>();
         public Dictionary<string, string> Sides = new Dictionary<string, string>();
+        public List<string> Ended = new List<string>();          // names of savegames whose version no longer exists
         public List<CampaignVersion> Versions = new List<CampaignVersion>();
         readonly Dictionary<string, List<string>> next = new Dictionary<string, List<string>>();
 
@@ -86,7 +91,7 @@ namespace MissionManager
         public static Campaign Parse(string json)
         {
             IDictionary<string, object> d = D(new JavaScriptSerializer().DeserializeObject(json)), map = D(d["map"]);
-            Campaign c = new Campaign(); c.File = S(d, "file"); c.Name = S(d, "name"); c.Theatre = S(d, "theatre"); c.Needs = S(d, "needs");
+            Campaign c = new Campaign(); c.File = S(d, "file"); c.Name = S(d, "name"); c.Theatre = S(d, "theatre"); c.Needs = S(d, "needs"); c.Fog = new Version(S(d, "fog")); foreach (object o in (IEnumerable)d["ended"]) c.Ended.Add((string)o);
             c.North = N(map, "north"); c.South = N(map, "south"); c.West = N(map, "west"); c.East = N(map, "east");
             foreach (KeyValuePair<string, object> kv in D(d["sides"])) c.Sides[kv.Key] = (string)kv.Value;
             foreach (object o in (IEnumerable)d["zones"])
@@ -95,7 +100,7 @@ namespace MissionManager
                 c.Places.Add(p); c.next[p.Name] = new List<string>();
             }
             c.ReadLinks((IEnumerable)d["links"], c.Links); c.ReadLinks((IEnumerable)d["other_links"], c.OtherLinks);
-            foreach (object o in (IEnumerable)d["variants"]) { CampaignVersion v = new CampaignVersion(); v.Key = S(D(o), "key"); v.Text = S(D(o), "text"); c.Versions.Add(v); }
+            foreach (object o in (IEnumerable)d["variants"]) { CampaignVersion v = new CampaignVersion(); v.Key = S(D(o), "key"); v.Text = S(D(o), "text"); if (D(o).ContainsKey("former")) { v.Former = S(D(o), "former"); v.Since = new Version(S(D(o), "since")); } c.Versions.Add(v); }
             foreach (object o in (IEnumerable)d["presets"])
             {
                 Preset p = new Preset(); p.Situation = new Situation(); p.Situation.Title = S(D(o), "title"); p.Text = S(D(o), "text");
@@ -178,7 +183,7 @@ namespace MissionManager
 
         public string Write(Situation s)
         {
-            StringBuilder b = new StringBuilder("version=1\ntheatre=" + Theatre + "\nstart=" + Clean(s.Title) + "\n");
+            StringBuilder b = new StringBuilder("version=1\ntheatre=" + Theatre + "\n" + Mark + "\nstart=" + Clean(s.Title) + "\n");
             foreach (Place p in Places) { string o = s.Owner[p.Name]; b.Append("zone|" + p.Name + "|" + o + "|" + (o == "neutral" ? "none" : p.Level) + "\n"); }
             foreach (string c in s.ValidConvoys()) b.Append(c + "\n");
             return b.ToString();
@@ -263,22 +268,159 @@ namespace MissionManager
         public string OldPath(string saved, string version) { return Path.Combine(saved, File + "_" + version + ".txt"); }      // until 2026-12-27
 
         // The versions that are installed (4S_<mission>_<version>.miz, also with a version number behind it) or have a savegame.
+        // A renamed version is listed with its former name as long as only the old mission file is there.
         public List<CampaignVersion> Installed(string saved, IEnumerable<string> missions)
         {
             List<CampaignVersion> l = new List<CampaignVersion>();
             foreach (CampaignVersion v in Versions)
             {
-                CampaignVersion f = new CampaignVersion(); f.Key = v.Key; f.Text = v.Text;
-                Regex rx = new Regex("^" + Regex.Escape(File + "_" + v.Key) + @"([ _.\-]*v?\d[\w.\-]*)?\.miz$", RegexOptions.IgnoreCase);
-                foreach (string m in missions)
-                {
-                    if (!rx.IsMatch(Path.GetFileName(m))) continue;
-                    Version n = MissionVersion(m);
-                    if (f.Mission == null || (n != null && (f.Number == null || n > f.Number))) { f.Mission = m; f.Number = n; }
-                }
-                if (f.Mission != null || System.IO.File.Exists(SavePath(saved, v.Key)) || System.IO.File.Exists(OldPath(saved, v.Key))) l.Add(f);
+                CampaignVersion f = Newest(v, v.Key, missions), b = v.Former != null ? Newest(v, v.Former, missions) : null;
+                if (f.Mission == null && b != null && (b.Mission != null || HasSave(saved, v.Former))) l.Add(b);
+                else if (f.Mission != null || (v.Former == null ? HasSave(saved, v.Key) : Running(saved, v) != null)) l.Add(f);
             }
             return l;
+        }
+        bool HasSave(string saved, string key) { return System.IO.File.Exists(SavePath(saved, key)) || System.IO.File.Exists(OldPath(saved, key)); }
+
+        CampaignVersion Newest(CampaignVersion v, string key, IEnumerable<string> missions)
+        {
+            CampaignVersion f = new CampaignVersion(); f.Key = key; f.Text = v.Text; bool renamed = v.Former != null && key == v.Key;
+            if (renamed) { f.Former = v.Former; f.Since = v.Since; }
+            Regex rx = new Regex("^" + Regex.Escape(File + "_" + key) + @"([ _.\-]*v?\d[\w.\-]*)?\.miz$", RegexOptions.IgnoreCase);
+            foreach (string m in missions)
+            {
+                if (!rx.IsMatch(Path.GetFileName(m))) continue;
+                Version n = MissionVersion(m); if (renamed && (n == null || n < v.Since)) continue;
+                if (f.Mission == null || (n != null && (f.Number == null || n > f.Number))) { f.Mission = m; f.Number = n; }
+            }
+            return f;
+        }
+
+        // The savegame this version goes on with, or null (core\cp_save.lua of the missions chooses the same way).
+        public string Running(string saved, CampaignVersion v)
+        {
+            string[] now = { SavePath(saved, v.Key), OldPath(saved, v.Key) }; string p = Array.Find(now, System.IO.File.Exists);
+            if (v.Former == null || (p != null && Marked(p))) return p;      // an unmarked one belongs to the old version
+            return Array.Find(new string[] { SavePath(saved, v.Former), OldPath(saved, v.Former) }, System.IO.File.Exists);
+        }
+
+        // ---- renamed version: _sp was called _sp_dyn until 2026-12-27, and _sp was another version with fixed slots before. Savegames
+        //      of today's version carry the line Mark, that tells the two apart.
+
+        const string Mark = "slots=dynamic";
+        static readonly Encoding Bytes = Encoding.GetEncoding(28591);      // every byte stays what it is
+        static bool Marked(string file) { return ("\n" + System.IO.File.ReadAllText(file, Bytes).Replace("\r", "")).Contains("\n" + Mark + "\n"); }
+
+        SaveSlot Slot(string saved, string key) { return new SaveSlot(Path.GetDirectoryName(SavePath(saved, key)), File + "_" + key); }
+
+        // Is there anything with the former name? Only once the renamed mission is installed: the old one still looks for it.
+        // oldPlace: also ask for a savegame that has yet to move to the folder of today.
+        public CampaignVersion ToRename(string saved, IEnumerable<string> missions, bool oldPlace)
+        {
+            return Installed(saved, missions).Find(delegate(CampaignVersion v)
+            { return v.Former != null && v.Mission != null && (FormerFiles(saved, v) > 0 || (oldPlace && (System.IO.File.Exists(OldPath(saved, v.Former)) || System.IO.File.Exists(OldPath(saved, v.Key))))); });
+        }
+        int FormerFiles(string saved, CampaignVersion v)
+        {
+            SaveSlot s = Slot(saved, v.Former), now = Slot(saved, v.Key); int n = 0; 
+            foreach (Backup b in now.Backups()) if (!Marked(b.File)) n++;
+            return n + (s.Exists ? 1 : 0) + (now.Exists && !Marked(now.File) ? 1 : 0) + s.Backups().Count;
+        }
+
+        // Gives the savegame and its backups the new name. What the version that had this name before left behind goes to "<name>_fixed".
+        // Returns the number of renamed files.
+        public int Rename(string saved, CampaignVersion v)
+        {
+            if (Core.DcsRunning()) throw new ApplyException("DCS is running. Please close it first. Nothing was renamed.");
+            SaveSlot now = Slot(saved, v.Key), before = Slot(saved, v.Former), old = Slot(saved, v.Key + "_fixed"); int n = 0;
+            foreach (Backup b in now.Backups()) if (!Marked(b.File)) { Rename(now, b, old, false); n++; }
+            // the old savegame itself, and the copy the mission makes of it when it finds it first
+            foreach (SaveSlot q in new SaveSlot[] { now, old })
+                if (q.Exists && !Marked(q.File)) { q.StoreAs(old, "Old version _" + v.Key + " with fixed slots"); System.IO.File.Delete(q.File); n++; }
+            foreach (Backup b in before.Backups()) { Rename(before, b, now, true); n++; }
+            if (before.Exists)
+            {
+                Backup kept = before.StoreAs(now, "Before " + "_" + v.Former + " was renamed to _" + v.Key); string p = kept.File, note = kept.Comment;
+                string marked = Savegames.Free(Path.Combine(now.BackupDir, Path.GetFileNameWithoutExtension(p)), ".new"); Rename(p, marked, true); System.IO.File.Move(marked, p); now.Note(kept, note);
+                if (!now.Exists) Rename(before.File, now.File, true); else System.IO.File.Delete(before.File);      // the mission has already gone on with the new name
+                n++;
+            }
+            return n;
+        }
+
+        static void Rename(SaveSlot from, Backup b, SaveSlot to, bool mark)
+        {
+            string file = b.File, name = Path.GetFileNameWithoutExtension(file).Substring(from.Stem.Length); Directory.CreateDirectory(to.BackupDir);
+            string p = Savegames.Free(Path.Combine(to.BackupDir, to.Stem + name), ".txt"); Rename(file, p, mark);
+            from.Forget(b); b.File = p; if (b.Comment != "") to.Note(b, b.Comment);
+        }
+
+        static void Rename(string from, string to, bool mark)
+        {
+            string t = System.IO.File.ReadAllText(from, Bytes); DateTime time = System.IO.File.GetLastWriteTime(from);
+            if (mark && !Marked(from)) { int i = t.IndexOf('\n') + 1; t = i > 0 ? t.Insert(i, Mark + "\n") : t + "\n" + Mark + "\n"; }
+            if (System.IO.File.Exists(to)) throw new IOException("There is already a file with this name: " + to);
+            System.IO.File.WriteAllText(to, t, Bytes);
+            if (System.IO.File.ReadAllText(to, Bytes) != t) throw new IOException("The file was not written correctly: " + to);
+            System.IO.File.SetLastWriteTime(to, time); System.IO.File.Delete(from);
+        }
+
+        // ---- enemies on the F10 map: the DCS setting "Fog of War" or the marks of the mission. The setting is part of the mission file;
+        //      the scripts read it at the start and leave out their marks. The savegame has nothing to do with it.
+
+        const string ViewMarks = "optview_onlyallies", ViewFog = "optview_allies";
+        static readonly Regex View = new Regex(@"(\[""optionsView""\]\s*=\s*"")(\w+)("")");
+
+        static string MissionText(ZipArchive z)
+        {
+            ZipArchiveEntry e = z.GetEntry("mission"); if (e == null) throw new IOException("This is not a DCS mission file.");
+            using (StreamReader r = new StreamReader(e.Open(), Bytes)) return r.ReadToEnd();
+        }
+
+        // true = Fog of War, false = marks, null = something else is set, or the file cannot be read
+        public static bool? FogOfWar(string miz)
+        {
+            try
+            {
+                using (FileStream f = new FileStream(miz, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (ZipArchive z = new ZipArchive(f, ZipArchiveMode.Read))
+                { MatchCollection m = View.Matches(MissionText(z)); return m.Count != 1 ? null : m[0].Groups[2].Value == ViewFog ? true : m[0].Groups[2].Value == ViewMarks ? (bool?)false : null; }
+            }
+            catch (Exception e) { Log.Write("map view: " + Path.GetFileName(miz) + ": " + e.Message); return null; }
+        }
+
+        // Changes a copy, checks it and puts it in place of the mission file. Everything else in the file stays as it is.
+        public static void SetFogOfWar(string miz, bool on)
+        {
+            if (Core.DcsRunning()) throw new ApplyException("DCS is running. Please close it first.");
+            string tmp = miz + ".new", text; System.IO.File.Copy(miz, tmp, true);
+            try
+            {
+                using (FileStream f = new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite)) using (ZipArchive z = new ZipArchive(f, ZipArchiveMode.Update))
+                {
+                    text = MissionText(z); if (View.Matches(text).Count != 1) throw new ApplyException("The map view of this mission file cannot be changed.");
+                    text = View.Replace(text, "${1}" + (on ? ViewFog : ViewMarks) + "${3}"); z.GetEntry("mission").Delete();
+                    using (StreamWriter w = new StreamWriter(z.CreateEntry("mission", CompressionLevel.Optimal).Open(), Bytes)) w.Write(text);
+                }
+                using (ZipArchive a = ZipFile(miz), b = ZipFile(tmp))
+                {
+                    bool same = a.Entries.Count == b.Entries.Count && MissionText(b) == text;
+                    foreach (ZipArchiveEntry e in a.Entries) if (e.FullName != "mission") { ZipArchiveEntry q = b.GetEntry(e.FullName); same = same && q != null && SameContent(e, q); }
+                    if (!same) throw new IOException("The changed mission file is not complete.");
+                }
+                System.IO.File.Replace(tmp, miz, null);
+            }
+            finally { if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp); }
+        }
+        static ZipArchive ZipFile(string p) { return new ZipArchive(new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read), ZipArchiveMode.Read); }
+        static bool SameContent(ZipArchiveEntry a, ZipArchiveEntry b)
+        {
+            if (a.Length != b.Length) return false;
+            using (MemoryStream x = new MemoryStream(), y = new MemoryStream())
+            {
+                using (Stream s = a.Open()) s.CopyTo(x); using (Stream s = b.Open()) s.CopyTo(y);
+                byte[] p = x.ToArray(), q = y.ToArray(); for (int i = 0; i < p.Length; i++) if (p[i] != q[i]) return false;
+                return p.Length == q.Length;
+            }
         }
 
         public static List<string> MissionFiles(string folder)
@@ -322,7 +464,10 @@ namespace MissionManager
             if (!Possible(s)) throw new ApplyException("This is not a possible situation.");
             if (Core.DcsRunning()) throw new ApplyException("DCS is running. Please close it first: a running mission would write its own save over the new campaign.");
             if (System.IO.File.Exists(OldPath(saved, version))) throw new ApplyException("The savegame of this version is still in the old folder. Move it first (tab Savegames).");
-            SaveSlot slot = new SaveSlot(Path.GetDirectoryName(SavePath(saved, version)), File + "_" + version);
+            CampaignVersion v = Versions.Find(delegate(CampaignVersion q) { return q.Key == version; });
+            if (v != null && v.Former != null && (FormerFiles(saved, v) > 0 || System.IO.File.Exists(OldPath(saved, v.Former))))
+                throw new ApplyException("The savegames of this version still have its former name _" + v.Former + ". Rename them first.");
+            SaveSlot slot = Slot(saved, version);
             Backup kept = System.IO.File.Exists(slot.File) ? slot.Store("Before the new campaign \"" + Clean(s.Title) + "\"") : null;
             string text = Write(s); Directory.CreateDirectory(slot.Folder);
             System.IO.File.WriteAllText(slot.File, text, new UTF8Encoding(false));

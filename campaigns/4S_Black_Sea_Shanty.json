@@ -5,10 +5,14 @@
   "needs": "1.11.0",
   "sides": {"blue": "NATO", "red": "Russia"},
   "variants": [
-    {"key": "mp", "text": "multiplayer server"},
-    {"key": "sp_dyn", "text": "single player rules on a local server"},
-    {"key": "sp_dyn_fow", "text": "test version with Fog of War"}
+    {"key": "mp", "text": "Several players, together or against each other: full prices, larger attacks, saves itself every 10 minutes."},
+    {"key": "sp", "text": "One player on your own server: cheaper support, more points, smaller enemy attacks, save at any time.", "former": "sp_dyn", "since": "1.13.0"}
   ],
+  "ended": [
+    "sp_fixed",
+    "sp_dyn_fow"
+  ],
+  "fog": "1.13.0",
   "map": {"north": -120528, "south": -371811, "west": 436619, "east": 709459},
   "zones": [
     {"name": "Maykop-Khanskaya", "kind": "airfield", "x": -26437, "z": 458049, "home": true, "level": "home"},

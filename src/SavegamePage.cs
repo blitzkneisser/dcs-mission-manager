@@ -39,7 +39,8 @@ namespace MissionManager
         public static string TitleOf(SaveSlot s)
         {
             Match m = Regex.Match(s.Stem, "^4S_(.+?)_((?:mp|sp)(?:_.+)?)$");
-            return m.Success ? m.Groups[1].Value.Replace('_', ' ') + "  _" + m.Groups[2].Value : Path.GetFileName(s.Folder) == "4S" ? s.Stem : Path.GetFileName(s.Folder).Replace('_', ' ');
+            if (m.Success) return m.Groups[1].Value.Replace('_', ' ') + "  _" + m.Groups[2].Value + (CampaignOf(s) != null && CampaignOf(s).Ended.Contains(m.Groups[2].Value) ? " (old)" : "");
+            return Path.GetFileName(s.Folder) == "4S" ? s.Stem : Path.GetFileName(s.Folder).Replace('_', ' ');
         }
 
         string About(SaveSlot s, string file)
@@ -89,7 +90,7 @@ namespace MissionManager
             storeBtn.Enabled = slot != null && slot.Exists; restoreBtn.Enabled = backup != null && !app.DcsRunning; noteBtn.Enabled = backup != null; folderBtn.Enabled = slot != null;
             string old = app.OldSaveText;
             if (problem != null) status.Show(problem, Theme.Bad);
-            else if (old != "") status.Show("Savegames found in the old folder: " + old + ". Move them to the new folder persistence\\?", Theme.Text, "Move...", app.MoveSaves);
+            else if (old != "") status.Show(old, Theme.Text, app.OldSaveButton, app.MoveSaves);
             else if (result != null) status.Show("✓  " + result, Theme.Good);
             else if (slot == null) status.Show("Savegames appear here after the first flight with a campaign that saves.", Theme.Dim);
             else if (app.DcsRunning) status.Show("DCS is running: backing up is possible, restoring only when it is closed.", Theme.Orange);

@@ -216,19 +216,63 @@ static class CoreTest
             using (StreamWriter w = new StreamWriter(z.CreateEntry("l10n/DEFAULT/dictionary").Open())) w.Write("dictionary = { [\"a\"] = \"Text\\\nVersion " + v + "\" }");
         };
         Check("missions: nothing found = no campaign", bss.Installed(saved, Campaign.MissionFiles(saved)).Count == 0);
-        miz("4S_Black_Sea_Shanty_sp_dyn.miz", "1.10.1"); miz("4S_Black_Sea_Shanty_sp_dyn_v1.12.0.miz", "1.12.0"); miz("4S_Black_Sea_Shanty_sp_dyn_fow.miz", "1.9.0"); miz("4S_Black_Sea_Shanty_sp.miz", "1.9.0"); File.WriteAllText(Path.Combine(missions, "4S_Mind_the_Gap_mp.miz"), "no zip");
-        List<CampaignVersion> found = bss.Installed(saved, Campaign.MissionFiles(saved)), gap = mtg.Installed(saved, Campaign.MissionFiles(saved));
-        Check("missions: versions found, the newest file counts, the old _sp is none", string.Join(" ", found.Select(v => v.Key + "=" + v.Number).ToArray()) == "sp_dyn=1.12.0 sp_dyn_fow=1.9.0");
+        miz("4S_Black_Sea_Shanty_mp.miz", "1.10.1"); miz("4S_Black_Sea_Shanty_mp_v1.13.0.miz", "1.13.0"); miz("4S_Black_Sea_Shanty_sp_dyn.miz", "1.12.0"); miz("4S_Black_Sea_Shanty_sp_dyn_fow.miz", "1.12.0"); miz("4S_Black_Sea_Shanty_sp.miz", "1.9.0"); File.WriteAllText(Path.Combine(missions, "4S_Mind_the_Gap_mp.miz"), "no zip");
+        List<CampaignVersion> found = bss.Installed(saved, Campaign.MissionFiles(saved)), gap = mtg.Installed(saved, Campaign.MissionFiles(saved)); Func<string> keys = () => string.Join(" ", bss.Installed(saved, Campaign.MissionFiles(saved)).Select(v => v.Key + "=" + v.Number).ToArray());
+        Check("missions: versions found, the newest file counts, the old _sp is none", keys() == "mp=1.13.0 sp_dyn=1.12.0");
+        miz("4S_Black_Sea_Shanty_sp.miz", "1.13.0"); Check("missions: today's _sp takes the place of _sp_dyn", keys() == "mp=1.13.0 sp=1.13.0");
+        RenameTests(bss); FogTests(missions);
         Check("missions: damaged file = version unknown", gap.Count == 1 && gap[0].Number == null && gap[0].Mission != null);
 
         // start: first without a campaign, then over a running one
-        string file = bss.SavePath(saved, "sp_dyn"); Backup kept = bss.Start(saved, "sp_dyn", balanced);
+        string file = bss.SavePath(saved, "mp"); Backup kept = bss.Start(saved, "mp", balanced);
         Check("start: new save, no backup without a campaign", kept == null && File.ReadAllText(file) == bss.Write(balanced) && bss.Installed(saved, new string[0]).Count == 1);
-        File.WriteAllText(file, "running"); kept = bss.Start(saved, "sp_dyn", mine);
+        File.WriteAllText(file, "running"); kept = bss.Start(saved, "mp", mine);
         Check("start: running campaign backed up with a comment", File.ReadAllText(kept.File) == "running" && kept.Comment.Contains("Balanced") && File.ReadAllText(file) == bss.Write(mine));
-        File.WriteAllText(bss.OldPath(saved, "sp_dyn"), "old"); Check("start: refused while a save is in the old folder", Throws(() => bss.Start(saved, "sp_dyn", balanced)) && File.ReadAllText(file) == bss.Write(mine)); File.Delete(bss.OldPath(saved, "sp_dyn"));
-        Check("start: impossible situation refused", Throws(() => bss.Start(saved, "sp_dyn", broken)) && File.ReadAllText(file) == bss.Write(mine));
+        File.WriteAllText(bss.OldPath(saved, "mp"), "old"); Check("start: refused while a save is in the old folder", Throws(() => bss.Start(saved, "mp", balanced)) && File.ReadAllText(file) == bss.Write(mine)); File.Delete(bss.OldPath(saved, "mp"));
+        Check("start: impossible situation refused", Throws(() => bss.Start(saved, "mp", broken)) && File.ReadAllText(file) == bss.Write(mine));
         BackupTests(saved, bss);
+    }
+
+    // _sp was called _sp_dyn, and _sp was another version before
+    static void RenameTests(Campaign bss)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mm_rename_" + Guid.NewGuid().ToString("N")), home = Savegames.Home(root, "4S"), dir = Path.Combine(home, "backups"), n = "4S_Black_Sea_Shanty_", bk = "backups" + Path.DirectorySeparatorChar; Directory.CreateDirectory(dir);
+        CampaignVersion sp = new CampaignVersion { Key = "sp", Former = "sp_dyn", Since = new Version(1, 13, 0) }; DateTime time = new DateTime(2026, 12, 20, 10, 0, 0);
+        Action<string, string> put = (name, text) => { string p = Path.Combine(home, name + ".txt"); File.WriteAllText(p, text); File.SetLastWriteTime(p, time); };
+        Func<string, string> get = name => { string p = Path.Combine(home, name + ".txt"); return File.Exists(p) ? File.ReadAllText(p) : null; };
+        Func<string, SaveSlot> slot = key => new SaveSlot(home, n + key); Func<string, string> marked = t => t.Insert(t.IndexOf('\n') + 1, "slots=dynamic\n");
+        string run = "version=1\npoints|blue|21\nx=\u00e4\n", old = "version=1\npoints|blue|13\n";
+        put(n + "sp_dyn", run); put(n + "sp", old); put(n + "sp_dyn_fow", "fow"); put(bk + n + "sp_dyn_20261201_120000", "version=1\nb1\n"); put(bk + n + "sp_20261101_120000", old); put(bk + n + "sp_dyn_fow_20261202_120000", "fowb");
+        slot("sp_dyn").Note(slot("sp_dyn").Backups()[0], "my note");
+        Check("rename: _sp goes on with the save of _sp_dyn, not with the old _sp", bss.Running(root, sp) == slot("sp_dyn").File);
+        Check("rename: start refused before", Throws(() => bss.Start(root, "sp", bss.Fixed[0].Situation)) && get(n + "sp") == old);
+        int c = bss.Rename(root, sp); List<Backup> l = slot("sp").Backups(), f = slot("sp_fixed").Backups();
+        Check("rename: campaign has the new name, its time and the mark", c == 4 && get(n + "sp") == marked(run) && get(n + "sp_dyn") == null && File.GetLastWriteTime(slot("sp").File) == time && bss.Running(root, sp) == slot("sp").File);
+        Check("rename: backups come along with their comments", l.Count == 2 && l.Any(b => b.Comment == "my note" && File.ReadAllText(b.File) == "version=1\nslots=dynamic\nb1\n") && l.Any(b => b.Comment.Contains("renamed") && File.ReadAllText(b.File) == marked(run)));
+        Check("rename: the old _sp is in the backups only", get(n + "sp_fixed") == null && f.Count == 2 && f.All(b => File.ReadAllText(b.File) == old) && f.Any(b => b.Comment.Contains("fixed slots")));
+        Check("rename: the test version is not touched", get(n + "sp_dyn_fow") == "fow" && slot("sp_dyn_fow").Backups().Count == 1 && slot("sp_dyn").Backups().Count == 0);
+        Check("rename: nothing left to do, nothing left over", bss.Rename(root, sp) == 0 && Directory.GetFiles(dir, "*.new").Length == 0 && slot("sp").Backups().Count == 2);
+        put(n + "sp_dyn", "version=1\nolder\n"); put(n + "sp_fixed", old); bss.Rename(root, sp);      // the mission was flown before the MissionManager came
+        Check("rename: a campaign that has already gone on as _sp stays, the older save is a backup", get(n + "sp") == marked(run) && get(n + "sp_dyn") == null && slot("sp").Backups().Any(b => File.ReadAllText(b.File) == "version=1\nslots=dynamic\nolder\n") && get(n + "sp_fixed") == null && slot("sp_fixed").Backups().Count == 3);
+        File.Delete(slot("sp").File); Check("rename: start afterwards", bss.Start(root, "sp", bss.Fixed[0].Situation) == null && bss.Running(root, sp) != null); Directory.Delete(root, true);
+    }
+
+    // the DCS map view in the mission file
+    static void FogTests(string missions)
+    {
+        string p = Path.Combine(missions, "fog.miz"), text = "mission = {\n\t[\"forcedOptions\"] = {\n\t\t[\"optionsView\"] = \"optview_onlyallies\",\n\t},\n\t[\"x\"] = \"\u00e4\",\n}"; byte[] pic = Enumerable.Range(0, 5000).Select(i => (byte)(i * 7)).ToArray();
+        Action<string> make = t =>
+        {
+            using (FileStream f = new FileStream(p, FileMode.Create)) using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(f, System.IO.Compression.ZipArchiveMode.Create))
+            { using (StreamWriter w = new StreamWriter(z.CreateEntry("mission").Open())) w.Write(t); using (Stream s = z.CreateEntry("l10n/DEFAULT/a.jpg").Open()) s.Write(pic, 0, pic.Length); }
+        };
+        Func<string, byte[]> read = name => { using (FileStream f = File.OpenRead(p)) using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(f)) using (Stream s = z.GetEntry(name).Open()) using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); } };
+        Func<string> now = () => System.Text.Encoding.UTF8.GetString(read("mission")).TrimStart('\uFEFF');
+        make(text); Check("fog: marks are the normal state", Campaign.FogOfWar(p) == false);
+        Campaign.SetFogOfWar(p, true); Check("fog: on, only this value changed", Campaign.FogOfWar(p) == true && now() == text.Replace("optview_onlyallies", "optview_allies") && read("l10n/DEFAULT/a.jpg").SequenceEqual(pic));
+        Campaign.SetFogOfWar(p, false); Check("fog: off again", Campaign.FogOfWar(p) == false && now() == text && !File.Exists(p + ".new"));
+        make("mission = {}"); byte[] before = File.ReadAllBytes(p); Check("fog: mission without the setting is refused and stays", Campaign.FogOfWar(p) == null && Throws(() => Campaign.SetFogOfWar(p, true)) && File.ReadAllBytes(p).SequenceEqual(before) && !File.Exists(p + ".new"));
+        File.WriteAllText(p, "no zip"); Check("fog: damaged file", Campaign.FogOfWar(p) == null); File.Delete(p);
     }
 
     static void BackupTests(string saved, Campaign bss)
@@ -237,7 +281,7 @@ static class CoreTest
         string home = Savegames.Home(saved, "4S"), other = Savegames.Home(saved, "Other"); Directory.CreateDirectory(Path.Combine(other, "backups"));
         File.WriteAllText(Path.Combine(home, "4S_survey_x.txt"), "s"); File.WriteAllText(Path.Combine(home, "4S_Black_Sea_Shanty_sp_dyn_fow.txt"), "fow"); File.WriteAllText(Path.Combine(other, "backups", "t_20260101_120000_before_move.txt"), "T");
         List<SaveSlot> slots = SaveSlot.All(blocks, saved);
-        Check("backups: campaigns of all missions, also one that only has a backup", string.Join(" ", slots.Select(q => q.Stem + (q.Exists ? "" : "-")).ToArray()) == "4S_Black_Sea_Shanty_sp_dyn 4S_Black_Sea_Shanty_sp_dyn_fow t-");
+        Check("backups: campaigns of all missions, also one that only has a backup", string.Join(" ", slots.Select(q => q.Stem + (q.Exists ? "" : "-")).ToArray()) == "4S_Black_Sea_Shanty_mp 4S_Black_Sea_Shanty_sp_dyn_fow t-");
         Check("backups: copy from the move is recognised", slots[2].Backups().Count == 1 && slots[2].Backups()[0].Comment.StartsWith("Before the move") && slots[2].Backups()[0].Time == new DateTime(2026, 1, 1, 12, 0, 0));
         SaveSlot slot = slots[1]; Check("backups: none for this version, although another name begins the same", slot.Backups().Count == 0 && slots[0].Backups().Count == 1);
         Backup a = slot.Store("before Gudauta = \u00e4\r\n2nd line"), b = slot.Store("");
