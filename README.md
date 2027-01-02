@@ -25,26 +25,11 @@ Download from the [latest release](https://github.com/blitzkneisser/dcs-mission-
 
 Requires Windows 10/11 (.NET Framework 4.x is part of Windows).
 
-**SmartScreen:** releases up to now are not code-signed (signing via SignPath is being set up, see
-[Code signing policy](#code-signing-policy)), so Windows may show "Windows protected your PC" on the first start.
-Click **More info** > **Run anyway**. Every download is listed with its SHA256 in the release's `manifest.json`
-if you want to check it (`Get-FileHash <file>` in PowerShell).
+**SmartScreen:** the program is currently not code-signed, so Windows may show "Windows protected your PC" on the first start.
+Click **More info** > **Run anyway**. The complete source code is in this repository if you want to check it, and every download is
+listed with its SHA256 in the release's `manifest.json` (`Get-FileHash <file>` in PowerShell).
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-- Only release files built by the GitHub Actions workflow (`.github/workflows/release.yml`) from the public
-  source code of this repository are signed: `MissionManager.exe` and
-  `MissionManager-Setup-<version>.exe`. Local builds are never signed.
-- Every signing request is approved by hand.
-- Team roles:
-  - Committers (may change the source without further review): [blitzkneisser](https://github.com/blitzkneisser)
-  - Reviewers (review contributions from others, e.g. pull requests): [blitzkneisser](https://github.com/blitzkneisser)
-  - Approvers (approve each signing request): [blitzkneisser](https://github.com/blitzkneisser)
-
-### Privacy
+## Privacy
 
 This program collects no personal data and sends no user data anywhere. The only network access is the update
 check: when **Check for updates on start** is on (default; it can be switched off in the title bar) or when you
@@ -210,9 +195,6 @@ How the code is organised and how to change it: [docs/DEVELOPMENT.md](docs/DEVEL
 - Releases: bump `AppInfo.Version` in `src\Version.cs`, commit, push a tag `v<version>`. The GitHub Actions
   workflow `.github\workflows\release.yml` builds, tests, packages and publishes the release with the same scripts.
   Optional release notes: `release-notes\v<version>.md`.
-- Code signing: when the SignPath secret and variables are set, the workflow has the exe and the setup signed by
-  SignPath before it computes `manifest.json`; without them it publishes unsigned files. Setup steps:
-  `.signpath/README.md`.
 - `src\icon\make_icon.cmd` redraws the icon (only needed when it should change).
 
 ## Tests
